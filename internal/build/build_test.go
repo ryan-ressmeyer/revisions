@@ -63,8 +63,14 @@ func (f *fixture) project(t *testing.T) workspace.Project {
 // build runs one build to its end.
 func (f *fixture) build(t *testing.T, timeout time.Duration) Status {
 	t.Helper()
+	return f.buildAs(t, timeout, false)
+}
+
+// buildAs runs one build to its end, without comments when final is true.
+func (f *fixture) buildAs(t *testing.T, timeout time.Duration, final bool) Status {
+	t.Helper()
 	proj := f.project(t)
-	if st := f.b.Start(testID, f.root, proj, f.latexmk, timeout); st.State != "running" {
+	if st := f.b.Start(testID, f.root, proj, f.latexmk, timeout, final); st.State != "running" {
 		t.Fatalf("Start answered state %q, want running", st.State)
 	}
 	return f.wait(t)
@@ -156,6 +162,45 @@ func TestSuccessfulBuildProducesAVersionedPDF(t *testing.T) {
 	}
 	if _, version, ok := again.ReadPDF(testID); !ok || version != 2 {
 		t.Errorf("ReadPDF in a new process: ok=%v version=%d", ok, version)
+	}
+}
+
+func TestABuildWithoutCommentsHidesThemUntilTheNextBuild(t *testing.T) {
+	t.Parallel()
+	// An explicit draft option, which a passed final option alone loses to.
+	f := newFixture(t, map[string]string{"main.tex": "\\documentclass{article}\n\\usepackage[draft]{changes}\n" +
+		"\\definechangesauthor[name={Ada}, color=blue]{AL}\n" +
+		"\\AddToHook{cmd/@todonotes@drawMarginNoteWithLine/before}{\\typeout{PROBE note drawn}}\n" +
+		"\\begin{document}\nKept \\deleted[id=AL]{gone\\typeout{PROBE deleted text drawn}} \\highlight[id=AL, comment={A note}]{text}.\n\\end{document}\n"})
+	drawn := func(st Status) (note, deleted bool) {
+		return strings.Contains(st.Log, "PROBE note drawn"), strings.Contains(st.Log, "PROBE deleted text drawn")
+	}
+	pdf := func() string {
+		data, _, _ := f.b.ReadPDF(testID)
+		return string(data)
+	}
+
+	st := f.build(t, time.Minute)
+	if note, deleted := drawn(st); st.State != "succeeded" || st.PDFFinal || !note || !deleted {
+		t.Fatalf("normal build: state %q, pdfFinal %v, note drawn %v, deleted text drawn %v\n%s", st.State, st.PDFFinal, note, deleted, st.Log)
+	}
+	withComments := pdf()
+
+	// Built right after the normal build, with no source changed.
+	st = f.buildAs(t, time.Minute, true)
+	if note, deleted := drawn(st); st.State != "succeeded" || !st.PDFFinal || st.PDFVersion != 2 || note || deleted {
+		t.Fatalf("build without comments: state %q, pdfFinal %v, pdfVersion %d, note drawn %v, deleted text drawn %v\n%s", st.State, st.PDFFinal, st.PDFVersion, note, deleted, st.Log)
+	}
+	if pdf() == withComments {
+		t.Error("the build without comments left the PDF with comments in place")
+	}
+	if st := New(f.paths.CacheDir).Status(testID, f.project(t).Fingerprint()); !st.PDFFinal {
+		t.Error("a new process does not know the PDF on screen has no comments")
+	}
+
+	st = f.build(t, time.Minute)
+	if st.State != "succeeded" || st.PDFFinal || pdf() != withComments {
+		t.Errorf("normal build after it: state %q, pdfFinal %v, same PDF as the first build %v\n%s", st.State, st.PDFFinal, pdf() == withComments, st.Log)
 	}
 }
 
@@ -381,8 +426,8 @@ func TestStartWhileRunningReturnsTheRunningBuild(t *testing.T) {
 	f := newFixture(t, map[string]string{"main.tex": doc("\\def\\x{\\x}\\x")})
 	proj := f.project(t)
 
-	first := f.b.Start(testID, f.root, proj, f.latexmk, time.Minute)
-	second := f.b.Start(testID, f.root, proj, f.latexmk, time.Minute)
+	first := f.b.Start(testID, f.root, proj, f.latexmk, time.Minute, false)
+	second := f.b.Start(testID, f.root, proj, f.latexmk, time.Minute, false)
 	if first.State != "running" || second.State != "running" || !second.StartedAt.Equal(*first.StartedAt) {
 		t.Errorf("first %+v, second %+v; want the same running build", first, second)
 	}

@@ -335,6 +335,49 @@ test("Comment where a margin note cannot go: after approval the blocks go into t
 	).toHaveCount(2);
 });
 
+test("Build without comments: the menu builds a PDF for printing, and Build PDF brings the comments back", async ({
+	page,
+	server,
+}) => {
+	test.setTimeout(150_000);
+	await openPaper(page);
+	const main = join(server.paper, "main.tex");
+	const text = readFileSync(main, "utf8")
+		.replace(
+			"\\begin{document}",
+			"\\usepackage{changes}\n\\definechangesauthor{GH}\n\\begin{document}",
+		)
+		.replace(
+			"\\maketitle\n",
+			"\\maketitle\n\\highlight[id=GH, comment={Check this}]{Opening.}\n",
+		);
+	writeFileSync(main, text);
+
+	const more = page.getByRole("button", { name: "More ways to build" });
+	const menu = page.getByRole("menu", { name: "Build" });
+	await more.click();
+	await expect(menu).toBeVisible();
+	await page.keyboard.press("Escape");
+	await expect(menu).toBeHidden();
+
+	await more.click();
+	await menu.getByRole("menuitem", { name: /Build without comments/ }).click();
+	await expect(menu).toBeHidden();
+	const label = page.getByText("Built without comments");
+	await expect(label).toBeVisible({ timeout: 60_000 });
+	await expect(page.locator('[data-page="1"] canvas')).toHaveCount(1);
+	expect(readFileSync(main, "utf8")).toBe(text);
+	const state = await api<{ build: { state: string } }>(
+		page,
+		`/api/repos/${PAPER.id}/build`,
+	);
+	expect(state).toMatchObject({ state: "succeeded", pdfFinal: true });
+
+	await page.getByRole("button", { name: "Build PDF" }).click();
+	await expect(label).toBeHidden({ timeout: 60_000 });
+	await expect(page.getByText("The PDF could not be built")).toHaveCount(0);
+});
+
 test.describe("without TeX", () => {
 	// Git is on PATH; latexmk is not.
 	const bin = mkdtempSync(join(tmpdir(), "revisions-notex-"));

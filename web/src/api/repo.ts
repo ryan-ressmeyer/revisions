@@ -101,11 +101,16 @@ export interface BuildStatus {
 	errors: BuildError[];
 	pdfVersion: number;
 	stale: boolean;
+	/** The PDF on screen was built without comments. */
+	pdfFinal: boolean;
 }
 
-/** Errors: 424 `latexmk_missing`, 409 `no_entry`. */
-export function startBuild(id: RepoId): Promise<BuildStatus> {
-	return json("POST", `${R(id)}/build`);
+/**
+ * `final` builds without comments, highlights, or tracked-change marks.
+ * Errors: 424 `latexmk_missing`, 409 `no_entry`.
+ */
+export function startBuild(id: RepoId, final = false): Promise<BuildStatus> {
+	return json("POST", `${R(id)}/build`, { final });
 }
 
 export function getBuild(id: RepoId): Promise<BuildStatus> {

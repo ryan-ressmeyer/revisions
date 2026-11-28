@@ -27,6 +27,14 @@ const maxLog = 1 << 20
 // okMarker, in the output directory, says the last build there succeeded.
 const okMarker = ".revisions-ok"
 
+// withoutComments is TeX code that a build without comments runs before the
+// entry file. It gives changes its final option, which typesets the text with
+// every tracked change accepted and no comments or highlights. The hook also
+// wins over an explicit \usepackage[draft]{changes}: it clears the flag that
+// changes reads as it typesets each change. LaTeX without hooks (before
+// 2020-10) gets the option alone.
+const withoutComments = `\PassOptionsToPackage{final}{changes}\ifdefined\AddToHook\AddToHook{package/changes/after}{\setbool{Changes@optiondraft}{false}}\fi`
+
 // Error is one `file:line: message` error from the build output.
 type Error struct {
 	Path    string `json:"path"` // relative to the repository root; empty for a file outside it
@@ -43,6 +51,7 @@ type Status struct {
 	Errors     []Error    `json:"errors"`
 	PDFVersion int        `json:"pdfVersion"` // 0 until a build succeeds
 	Stale      bool       `json:"stale"`
+	PDFFinal   bool       `json:"pdfFinal"` // the PDF on screen was built without comments
 }
 
 // Builder runs at most one build per repository and remembers the last one.
@@ -72,7 +81,8 @@ func New(cacheDir string) *Builder {
 }
 
 // dir is the cache directory of one repository. It holds out, where latexmk
-// writes, and good, the last successful PDF.
+// writes, final, where it writes a build without comments, and good, the
+// last successful PDF.
 func (b *Builder) dir(id workspace.RepoID, sub string) string {
 	sum := sha256.Sum256([]byte(id.String()))
 	return filepath.Join(b.cacheDir, "build", hex.EncodeToString(sum[:8]), sub)
@@ -85,6 +95,7 @@ type goodMeta struct {
 	PDFVersion  int       `json:"pdfVersion"`  // counts successful builds
 	Fingerprint string    `json:"fingerprint"` // working tree it was built from
 	BuiltAt     time.Time `json:"builtAt"`     // when the build finished
+	Final       bool      `json:"final"`       // built without comments
 }
 
 func (b *Builder) meta(id workspace.RepoID) goodMeta {
@@ -96,8 +107,9 @@ func (b *Builder) meta(id workspace.RepoID) goodMeta {
 }
 
 // Start begins a build of proj's entry file, or returns the build that is
-// already running. latexmk is the program found by FindTool.
-func (b *Builder) Start(id workspace.RepoID, root string, proj workspace.Project, latexmk string, timeout time.Duration) Status {
+// already running. latexmk is the program found by FindTool. final builds it
+// without comments, as changes' final option typesets it.
+func (b *Builder) Start(id workspace.RepoID, root string, proj workspace.Project, latexmk string, timeout time.Duration, final bool) Status {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	fingerprint := proj.Fingerprint()
@@ -105,7 +117,7 @@ func (b *Builder) Start(id workspace.RepoID, root string, proj workspace.Project
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		j = &job{state: "running", started: time.Now(), cancel: cancel, done: make(chan struct{})}
 		b.jobs[id] = j
-		go b.run(ctx, j, id, root, proj, latexmk, fingerprint)
+		go b.run(ctx, j, id, root, proj, latexmk, fingerprint, final)
 	}
 	return b.status(id, fingerprint)
 }
@@ -127,6 +139,7 @@ func (b *Builder) status(id workspace.RepoID, fingerprint string) Status {
 		Errors:     []Error{},
 		PDFVersion: meta.PDFVersion,
 		Stale:      meta.PDFVersion > 0 && meta.Fingerprint != fingerprint,
+		PDFFinal:   meta.Final,
 	}
 	if j := b.jobs[id]; j != nil {
 		st.State, st.StartedAt, st.Log = j.state, &j.started, j.log.String()
@@ -202,12 +215,17 @@ func (b *Builder) ReadLog(id workspace.RepoID) (string, time.Time, bool) {
 	return string(data), meta.BuiltAt, true
 }
 
-func (b *Builder) run(ctx context.Context, j *job, id workspace.RepoID, root string, proj workspace.Project, latexmk, fingerprint string) {
+func (b *Builder) run(ctx context.Context, j *job, id workspace.RepoID, root string, proj workspace.Project, latexmk, fingerprint string, final bool) {
 	defer close(j.done)
 	defer j.cancel()
 
 	entry := filepath.Join(root, filepath.FromSlash(proj.Entry))
 	out := b.dir(id, "out")
+	if final {
+		// latexmk does not rerun when only the TeX code before the entry file
+		// changes, so each kind of build keeps its own directory.
+		out = b.dir(id, "final")
+	}
 	// After a build that did not succeed, start from an empty directory:
 	// latexmk will not rerun a rule that failed until a source changes, and a
 	// malformed .bcf or .aux can keep failing after the source is fixed.
@@ -229,8 +247,11 @@ func (b *Builder) run(ctx context.Context, j *job, id workspace.RepoID, root str
 		}
 		// -norc because a latexmkrc is Perl that latexmk would execute. The
 		// "./" keeps a file name that starts with "-" from being an option.
-		cmd := exec.CommandContext(ctx, latexmk, "-norc", engine, "-interaction=nonstopmode", "-file-line-error",
-			"-synctex=1", "-no-shell-escape", "-outdir="+out, "./"+filepath.Base(entry))
+		args := []string{"-norc", engine, "-interaction=nonstopmode", "-file-line-error", "-synctex=1", "-no-shell-escape", "-outdir=" + out}
+		if final {
+			args = append(args, "-usepretex="+withoutComments)
+		}
+		cmd := exec.CommandContext(ctx, latexmk, append(args, "./"+filepath.Base(entry))...)
 		cmd.Dir = filepath.Dir(entry)
 		cmd.Env = append(os.Environ(),
 			"PATH="+filepath.Dir(latexmk)+string(os.PathListSeparator)+os.Getenv("PATH"),
@@ -249,7 +270,7 @@ func (b *Builder) run(ctx context.Context, j *job, id workspace.RepoID, root str
 	switch {
 	case err == nil:
 		jobname := strings.TrimSuffix(filepath.Base(entry), filepath.Ext(entry))
-		if err = b.promote(id, out, jobname, proj.Entry, fingerprint, j.log.String(), finished); err == nil {
+		if err = b.promote(id, out, jobname, proj.Entry, fingerprint, j.log.String(), finished, final); err == nil {
 			state = "succeeded"
 			os.WriteFile(ok, nil, 0o644) // if lost, the next build is a full one
 		}
@@ -295,7 +316,7 @@ func mirrorDirs(out string, proj workspace.Project) error {
 
 // promote makes the PDF that latexmk just wrote, its SyncTeX file, and the
 // log of the build the last good build.
-func (b *Builder) promote(id workspace.RepoID, out, jobname, entry, fingerprint, log string, finished time.Time) error {
+func (b *Builder) promote(id workspace.RepoID, out, jobname, entry, fingerprint, log string, finished time.Time, final bool) error {
 	b.good.Lock()
 	defer b.good.Unlock()
 	good := b.dir(id, "good")
@@ -324,7 +345,7 @@ func (b *Builder) promote(id workspace.RepoID, out, jobname, entry, fingerprint,
 			}
 		}
 	}
-	data, err := json.Marshal(goodMeta{PDF: jobname + ".pdf", Entry: entry, PDFVersion: meta.PDFVersion + 1, Fingerprint: fingerprint, BuiltAt: finished})
+	data, err := json.Marshal(goodMeta{PDF: jobname + ".pdf", Entry: entry, PDFVersion: meta.PDFVersion + 1, Fingerprint: fingerprint, BuiltAt: finished, Final: final})
 	if err != nil {
 		return err
 	}

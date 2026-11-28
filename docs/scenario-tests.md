@@ -142,6 +142,12 @@ Every Scenario in `specs/overview.md` and then `specs/git-workflow.md`, grouped 
 |---|---|
 | Download the PDF on screen | `web/e2e/build.spec.ts: "Download the PDF on screen: saves it under the repository's name, byte for byte, without building"` |
 
+## Build without comments
+
+| Scenario | Test |
+|---|---|
+| Build without comments | `internal/build/build_test.go: TestABuildWithoutCommentsHidesThemUntilTheNextBuild` (an explicit `[draft]` option, right after a normal build); `internal/server/routes_build_test.go: TestBuildWithoutComments`; `web/e2e/build.spec.ts: "Build without comments: the menu builds a PDF for printing, and Build PDF brings the comments back"`; `web/src/core/changes/compile.test.ts: "the blocks do nothing without todonotes or the hook system, or in final mode, and break nothing"` (the paper's width in final mode) |
+
 ## Local build isolation
 
 | Scenario | Test |

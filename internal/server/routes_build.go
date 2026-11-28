@@ -65,7 +65,14 @@ func (s *Server) postBuild(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	timeout := time.Duration(current.BuildTimeoutSeconds) * s.build.second
-	writeJSON(w, http.StatusAccepted, s.build.builder.Start(id, root, proj, latexmk, timeout))
+	// The body is optional: none builds with comments.
+	var body struct {
+		Final bool `json:"final"`
+	}
+	if r.ContentLength != 0 && !readJSON(w, r, &body) {
+		return
+	}
+	writeJSON(w, http.StatusAccepted, s.build.builder.Start(id, root, proj, latexmk, timeout, body.Final))
 }
 
 func (s *Server) getBuild(w http.ResponseWriter, r *http.Request) {

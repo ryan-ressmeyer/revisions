@@ -23,7 +23,7 @@ func TestTimeoutKillsTheWholeProcessTree(t *testing.T) {
 	}
 	f := newFixture(t, map[string]string{"main.tex": doc("\\def\\x{\\x}\\x")})
 
-	f.b.Start(testID, f.root, f.project(t), f.latexmk, 3*time.Second)
+	f.b.Start(testID, f.root, f.project(t), f.latexmk, 3*time.Second, false)
 	running := false
 	for deadline := time.Now().Add(2500 * time.Millisecond); !running && time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
 		running = processesUsing(f.paths.CacheDir)

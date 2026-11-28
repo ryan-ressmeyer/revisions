@@ -24,6 +24,7 @@ type buildBody struct {
 	Errors     []build.Error
 	PDFVersion int `json:"pdfVersion"`
 	Stale      bool
+	PDFFinal   bool `json:"pdfFinal"`
 }
 
 type stateBody struct {
@@ -51,7 +52,13 @@ func needTeX(t *testing.T) {
 // startBuild posts a build and waits for it to end.
 func startBuild(t *testing.T, s *Server) buildBody {
 	t.Helper()
-	rec := api(t, s, "POST", R+"/build", nil)
+	return startBuildWith(t, s, nil)
+}
+
+// startBuildWith runs one build to its end, sending body with the request.
+func startBuildWith(t *testing.T, s *Server, body any) buildBody {
+	t.Helper()
+	rec := api(t, s, "POST", R+"/build", body)
 	if st := decode[buildBody](t, rec); rec.Code != 202 || st.State != "running" || st.StartedAt == nil {
 		t.Fatalf("POST build: status %d, %+v; want 202 and a running build", rec.Code, st)
 	}
@@ -118,6 +125,32 @@ type locationBody struct {
 
 func forwardPath(path string, line, column int) string {
 	return fmt.Sprintf("%s/synctex/forward?path=%s&line=%d&column=%d", R, url.QueryEscape(path), line, column)
+}
+
+// Scenario: Build without comments.
+func TestBuildWithoutComments(t *testing.T) {
+	needTeX(t)
+	s := newTestServer(t)
+	plainRepo(t, s, map[string]string{"main.tex": "\\documentclass{article}\n\\usepackage{changes}\n\\definechangesauthor[name={Ada}, color=blue]{AL}\n" +
+		"\\AddToHook{cmd/@todonotes@drawMarginNoteWithLine/before}{\\typeout{PROBE note drawn}}\n" +
+		"\\begin{document}\nKept \\highlight[id=AL, comment={A note}]{text}.\n\\end{document}\n"})
+
+	st := startBuildWith(t, s, map[string]bool{"final": true})
+	if st.State != "succeeded" || !st.PDFFinal || strings.Contains(st.Log, "PROBE note drawn") {
+		t.Fatalf("build without comments: state %q, pdfFinal %v\n%s", st.State, st.PDFFinal, st.Log)
+	}
+	if build.FindTool("synctex") != "" {
+		if box := decode[boxBody](t, api(t, s, "GET", forwardPath("main.tex", 6, 0), nil)); box.Page != 1 || box.Width <= 0 {
+			t.Errorf("SyncTeX after a build without comments: forward gave %+v", box)
+		}
+	}
+	if st := decode[buildBody](t, api(t, s, "GET", R+"/build", nil)); !st.PDFFinal {
+		t.Error("GET build after a build without comments does not say so")
+	}
+	if st := startBuild(t, s); st.State != "succeeded" || st.PDFFinal || !strings.Contains(st.Log, "PROBE note drawn") {
+		t.Errorf("a build with no body after it: state %q, pdfFinal %v\n%s", st.State, st.PDFFinal, st.Log)
+	}
+	wantError(t, api(t, s, "POST", R+"/build", "{"), 400, "bad_json")
 }
 
 // The fixture manuscript is built once and the scenarios that need its PDF

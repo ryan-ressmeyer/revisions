@@ -3,6 +3,7 @@
 // specs/git-workflow.md.
 import {
 	type ReactNode,
+	type RefObject,
 	useCallback,
 	useEffect,
 	useRef,
@@ -33,6 +34,31 @@ import {
 
 type Open = "menu" | "properties" | "remove" | null;
 
+/** While `open`, Escape or a press outside `box` calls `close`. */
+export function useDismiss(
+	open: boolean,
+	box: RefObject<HTMLElement | null>,
+	close: () => void,
+) {
+	const closeRef = useRef(close);
+	closeRef.current = close;
+	useEffect(() => {
+		if (!open) return;
+		const away = (event: MouseEvent) => {
+			if (!box.current?.contains(event.target as Node)) closeRef.current();
+		};
+		const onKey = (event: KeyboardEvent) => {
+			if (event.key === "Escape") closeRef.current();
+		};
+		document.addEventListener("mousedown", away);
+		document.addEventListener("keydown", onKey);
+		return () => {
+			document.removeEventListener("mousedown", away);
+			document.removeEventListener("keydown", onKey);
+		};
+	}, [open, box]);
+}
+
 const nameOf = (repo: RepoSummary) => repo.id.split("/").slice(1).join("/");
 
 export function RepoMenu({
@@ -49,22 +75,7 @@ export function RepoMenu({
 	const [error, setError] = useState<string | null>(null);
 	const box = useRef<HTMLSpanElement>(null);
 
-	// Escape or a click elsewhere closes the menu.
-	useEffect(() => {
-		if (open !== "menu") return;
-		const away = (event: MouseEvent) => {
-			if (!box.current?.contains(event.target as Node)) setOpen(null);
-		};
-		const onKey = (event: KeyboardEvent) => {
-			if (event.key === "Escape") setOpen(null);
-		};
-		document.addEventListener("mousedown", away);
-		document.addEventListener("keydown", onKey);
-		return () => {
-			document.removeEventListener("mousedown", away);
-			document.removeEventListener("keydown", onKey);
-		};
-	}, [open]);
+	useDismiss(open === "menu", box, () => setOpen(null));
 
 	const item = (label: string, run: () => void, danger = false) => (
 		<button

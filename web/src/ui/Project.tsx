@@ -77,6 +77,7 @@ import {
 } from "./Git";
 import { TexGuidance } from "./Guidance";
 import { type PdfHandle, PdfView } from "./Pdf";
+import { useDismiss } from "./RepoMenu";
 import {
 	type Author,
 	AuthorDialog,
@@ -596,24 +597,27 @@ export function ProjectView({
 		if (polledState) getBuild(id).then(setBuild, () => {});
 	}, [polledState, polledVersion, id]);
 
-	const runBuild = useCallback(async () => {
-		if (fileRef.current) {
-			try {
-				await fileRef.current.sync.flush();
-			} catch {
-				setNotice(
-					"The PDF was not built because your latest changes could not be saved. See the message above the editor.",
-				);
-				return;
+	const runBuild = useCallback(
+		async (final = false) => {
+			if (fileRef.current) {
+				try {
+					await fileRef.current.sync.flush();
+				} catch {
+					setNotice(
+						"The PDF was not built because your latest changes could not be saved. See the message above the editor.",
+					);
+					return;
+				}
 			}
-		}
-		try {
-			setBuild(await startBuild(id));
-		} catch (error) {
-			if (isCode(error, "latexmk_missing")) setTexMissing(true);
-			else setNotice(explain(error));
-		}
-	}, [id]);
+			try {
+				setBuild(await startBuild(id, final));
+			} catch (error) {
+				if (isCode(error, "latexmk_missing")) setTexMissing(true);
+				else setNotice(explain(error));
+			}
+		},
+		[id],
+	);
 
 	// The repair for a build that failed on comments where a margin note
 	// cannot go: once the user approves, put Revisions' blocks, which draw
@@ -1047,15 +1051,7 @@ export function ProjectView({
 								</button>
 							</span>
 						) : (
-							<button
-								type="button"
-								className="primary"
-								onClick={runBuild}
-								title={`Build the PDF (${keys}Enter or ${keys}S)`}
-								aria-keyshortcuts="Control+Enter Meta+Enter Control+S Meta+S"
-							>
-								Build PDF
-							</button>
+							<BuildButton keys={keys} onBuild={runBuild} />
 						)}
 					</span>
 				</div>
@@ -1273,6 +1269,14 @@ export function ProjectView({
 										}
 										keys={keys}
 									/>
+									{showingPdf && build?.pdfFinal && (
+										<span
+											className="badge info"
+											title="Without comments, highlights, or tracked-change marks. Build PDF brings them back."
+										>
+											Built without comments
+										</span>
+									)}
 									<span className="spacer" />
 									{showingPdf && (
 										<button
@@ -1651,6 +1655,61 @@ function FileBanners({ sync }: { sync: FileSync }) {
 		);
 	}
 	return null;
+}
+
+/** Build PDF, with a menu that builds a copy without comments for printing. */
+function BuildButton({
+	keys,
+	onBuild,
+}: {
+	keys: string;
+	onBuild: (final: boolean) => void;
+}) {
+	const [open, setOpen] = useState(false);
+	const box = useRef<HTMLSpanElement>(null);
+	useDismiss(open, box, () => setOpen(false));
+	return (
+		<span className="build-button" ref={box}>
+			<button
+				type="button"
+				className="primary"
+				onClick={() => onBuild(false)}
+				title={`Build the PDF (${keys}Enter or ${keys}S)`}
+				aria-keyshortcuts="Control+Enter Meta+Enter Control+S Meta+S"
+			>
+				Build PDF
+			</button>
+			<button
+				type="button"
+				className="primary"
+				aria-label="More ways to build"
+				aria-haspopup="menu"
+				aria-expanded={open}
+				onClick={() => setOpen(!open)}
+			>
+				▾
+			</button>
+			{open && (
+				<div className="popover build-menu" role="menu" aria-label="Build">
+					<button
+						type="button"
+						role="menuitem"
+						className="quiet"
+						onClick={() => {
+							setOpen(false);
+							onBuild(true);
+						}}
+					>
+						Build without comments
+						<span className="help">
+							For printing: every tracked change accepted, no comments or
+							highlights. Your files stay as they are.
+						</span>
+					</button>
+				</div>
+			)}
+		</span>
+	);
 }
 
 /** The out-of-date warning: the PDF lags the files or the editor. */

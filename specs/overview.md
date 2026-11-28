@@ -18,7 +18,7 @@ The old repository is read-only evidence of earlier choices. It is not a feature
 
 **Opening.** The collaborator pastes the URL into Revisions. On first use, Revisions clones the repository to the collaborator's machine. If a clone already exists, Revisions checks out the shared commit. If that clone has uncommitted work, Revisions asks whether to commit or discard it first [1, Q3; 15]. A repository already kept elsewhere on the computer can instead be linked by its folder, as `specs/git-workflow.md` describes [17]. Each repository Home lists has a menu to show its folder, copy its path, see its properties, and remove or unlink it [18]. Revisions finds the manuscript's entry file automatically, and the collaborator can choose another one [1, Q36].
 
-**Reading and editing.** The screen splits into a read-only PDF and an editable inline view, in the style of Overleaf. Clicking in either pane jumps to the matching location in the other through SyncTeX [1, Q37]. The inline view renders common LaTeX constructs as formatted text, and anything it does not recognize stays visible as editable raw source. Moving the cursor into a rendered construct reveals its source [1, Q9–Q10]. Edits autosave. The collaborator rebuilds the PDF with a button or a keyboard shortcut. An out-of-date warning appears while the PDF lags the source, and a failed build leaves the last good PDF in place [1, Q16]. A button above the PDF saves it as a file [19].
+**Reading and editing.** The screen splits into a read-only PDF and an editable inline view, in the style of Overleaf. Clicking in either pane jumps to the matching location in the other through SyncTeX [1, Q37]. The inline view renders common LaTeX constructs as formatted text, and anything it does not recognize stays visible as editable raw source. Moving the cursor into a rendered construct reveals its source [1, Q9–Q10]. Edits autosave. The collaborator rebuilds the PDF with a button or a keyboard shortcut. An out-of-date warning appears while the PDF lags the source, and a failed build leaves the last good PDF in place [1, Q16]. A button above the PDF saves it as a file [19]. A menu on the build button builds a copy for printing, without comments, highlights, or tracked-change marks [23].
 
 **Commenting and tracking changes.** The collaborator highlights text and attaches a comment. The comment lives in the LaTeX source as a `changes` macro, and a Resolve button removes it [1, Q6, Q30]. Tracked changes are off by default. When the collaborator turns them on for a session, edits are recorded as `changes` markup, and each tracked change has Accept and Reject buttons. Accept all and Reject all apply to every tracked change [1, Q8, Q38].
 
@@ -386,6 +386,15 @@ While a PDF is shown, the PDF view's toolbar SHALL have a Download PDF button, d
 - WHEN a build has succeeded, a later build has failed, and the user presses Download PDF
 - THEN the browser saves `paper.pdf` with the bytes of the PDF on screen, and no build starts
 
+### Requirement: Build without comments
+
+The Build PDF button SHALL open a menu that holds Build without comments, for printing. It SHALL build the PDF as the `final` option of `changes` draws it: every tracked change accepted, no comments, highlights, or marks, and the paper's own width. It SHALL do so whatever options the manuscript gives `changes`, and SHALL change no file. Its PDF SHALL take the place of the one on screen, so that Download PDF saves it, and the PDF view SHALL say that it was built without comments. The next build from the Build PDF button or the shortcut SHALL draw the comments again [23].
+
+#### Scenario: Build without comments
+
+- WHEN a manuscript has comments and tracked changes and the user chooses Build without comments from the Build PDF menu
+- THEN the PDF shows the text with every tracked change accepted and no comments, the PDF view says it was built without comments, no file changes, and the next Build PDF shows the comments again
+
 ### Requirement: Local build isolation
 
 Builds SHALL run `latexmk` on the user's machine with shell escape disabled, output written to a directory outside the repository, a timeout, and a cap on retained log size. The timeout SHALL be a user setting with a default of 300 s, because a slow machine with a large manuscript can need longer. The user SHALL be able to cancel a running build. The retained log SHALL be capped at 1 MiB. Builds SHALL ignore `latexmkrc` files, which are executable code [7].
@@ -645,3 +654,4 @@ Redraft's OpenIrisDPI trust profile, protected objects, and separate Source View
 - [20] The owner's request of 2026-11-24 for a button beside the version in Settings that checks for a new version, so that collaborators told of a release can find it at once.
 - [21] The owner's report of 2026-11-27 of a collaborator's feedback on a manuscript with 0.75in margins: comments filled the narrow margin one word per line and ran off the page, and long highlights ran past the margin on a single line. The owner chose a wider page with a column for notes over inline notes, and chose tikzmark's position-based highlighting after word-by-word highlighting with ulem was found to stop builds on common citation and siunitx commands.
 - [22] The owner's request of 2026-11-27 that Revisions change no source without the user's approval, so that preamble lines that are missing or broken are added or repaired only after the user agrees; the owner's choice of one all-or-nothing set of preamble lines over letting a user skip the blocks that only lay comments out; and the owner's ask that edits that leave a block doing the same thing never cause it to be rewritten.
+- [23] The owner's request of 2026-11-28 for a Build PDF menu that builds without comments, highlights, or the wider page, for printing, and the owner's choice that this PDF take the place of the one on screen until the next build.
