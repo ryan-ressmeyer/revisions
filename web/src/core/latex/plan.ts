@@ -5,7 +5,9 @@ import { type Change, changeOf } from "./changes";
 import {
 	definers,
 	definitionAt,
+	labelParameter,
 	type Macros,
+	macroArgs,
 	macroValue,
 	mathMacros,
 } from "./macros";
@@ -742,9 +744,8 @@ function valueWidget(cmd: Command, macros: Macros): ValueWidget | undefined {
 const graphicsParam =
 	/\\includegraphics\s*(?:\[[^\]]*\])?\s*\{([^{}]*#[1-9][^{}]*)\}/;
 
-// The parameter a macro body passes whole to `\caption` or `\label`.
+// The parameter a macro body passes whole to `\caption`.
 const captionParam = /\\caption\s*(?:\[[^\]]*\])?\s*\{\s*#([1-9])\s*\}/;
-const labelParam = /\\label\s*\{\s*#([1-9])\s*\}/;
 
 /**
  * A use of a user macro whose definition passes its parameters to
@@ -769,35 +770,28 @@ function figureMacro(
 	const used = Math.max(
 		...Array.from(template.matchAll(/#([1-9])/g), (m) => Number(m[1])),
 	);
-	if (used > macro.params) return undefined;
-	const values: string[] = [];
-	let to = cmd.children[0]?.to ?? cmd.from;
-	let k = 0;
-	for (let n = 1; n <= used; n++) {
-		const a = cmd.args[k];
-		if (n === 1 && macro.optional !== undefined && !a?.bracket) {
-			values.push(macro.optional);
-			continue;
-		}
-		const optional = n === 1 && macro.optional !== undefined;
-		if (!a?.closed || a.bracket !== optional) return undefined;
-		values.push(text.slice(a.from + 1, a.to - 1));
-		to = a.to;
-		k++;
-	}
+	const { args, next } = macroArgs(macro, cmd.args);
+	if (args.length < used) return undefined;
+	const value = (a: Group | string | undefined) =>
+		typeof a === "object" ? text.slice(a.from + 1, a.to - 1) : (a ?? "");
 	const path = template
-		.replace(/#([1-9])/g, (_, n) => values[Number(n) - 1] ?? "")
+		.replace(/#([1-9])/g, (_, n) => value(args[Number(n) - 1]))
 		.trim();
+	// The figure covers the command and the groups its path uses.
+	const taken = args
+		.slice(0, used)
+		.filter((a): a is Group => typeof a === "object");
+	const to = taken.at(-1)?.to ?? cmd.children[0]?.to ?? cmd.from;
 	const caption = Number(captionParam.exec(macro.body)?.[1]);
-	const label = Number(labelParam.exec(macro.body)?.[1]);
-	const rest = cmd.args.slice(k).flatMap((arg, i) => {
+	const label = labelParameter(macro);
+	const rest = cmd.args.slice(taken.length).flatMap((arg, i) => {
 		if (!arg) return [];
-		const n = values.length + 1 + i;
-		const filled = arg.closed && !arg.bracket && n <= macro.params;
+		// Groups past `next` follow the macro rather than fill a parameter.
+		const n = taken.length + i < next ? used + 1 + i : 0;
 		const role =
-			filled && n === caption
+			n === caption
 				? ("caption" as const)
-				: filled && n === label
+				: n === label
 					? ("label" as const)
 					: undefined;
 		return [role ? { arg, role } : { arg }];

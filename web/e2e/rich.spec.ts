@@ -372,7 +372,7 @@ test.describe("rendering", () => {
 			.toBeCloseTo(fit.width, 0);
 	});
 
-	test("Figures: a PDF figure placed through the manuscript's own macro renders, with its caption and label", async ({
+	test("Figures: a PDF figure placed through the manuscript's own macro renders, with its caption and a label references resolve to", async ({
 		page,
 		server,
 	}) => {
@@ -388,7 +388,8 @@ test.describe("rendering", () => {
 				.replace(
 					"\\begin{figure}[ht]",
 					"\\fig{figures/plot.pdf}{A plot of gain.}{fig:plot}\n\\begin{figure}[ht]",
-				),
+				)
+				.replace("Figure~\\ref{fig:trace}", "Figure~\\ref{fig:plot}"),
 		);
 		await page.reload();
 		const image = editor(page).getByRole("img", { name: "figures/plot.pdf" });
@@ -402,6 +403,9 @@ test.describe("rendering", () => {
 		await expect(editor(page).getByText("A plot of gain.")).toBeVisible();
 		await expect(editor(page).getByLabel("Label: fig:plot")).toBeVisible();
 		await expect(editor(page).getByText("{A plot")).toHaveCount(0);
+		await expect(
+			editor(page).getByLabel("Reference: fig:plot", { exact: true }),
+		).toBeVisible();
 	});
 
 	test("Figures: an SVG figure opened on its own cannot act as the app", async ({

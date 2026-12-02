@@ -2,8 +2,15 @@
 // graphics lookup. Everything here works from file text alone, so citations
 // and references resolve before the first build.
 import { bibEntries } from "../bib/bib";
-import { type Definition, definers, definitionAt, type Macro } from "./macros";
-import { type Node, type Range, scan } from "./scan";
+import {
+	type Definition,
+	definers,
+	definitionAt,
+	labelParameter,
+	type Macro,
+	macroArgs,
+} from "./macros";
+import { type Command, type Node, type Range, scan } from "./scan";
 
 /** A repository text file: path relative to the repository root, `/`-separated. */
 export interface SourceFile {
@@ -59,6 +66,8 @@ export function buildIndex(files: readonly SourceFile[]): ProjectIndex {
 		definitions: new Map(),
 	};
 	const paths = new Set(files.map((f) => f.path));
+	// Commands that may be user macros, read once every definition is known.
+	const uses: { path: string; text: string; cmd: Command }[] = [];
 	for (const { path, text } of files) {
 		if (path.endsWith(".bib")) {
 			for (const { key, from, to } of bibEntries(text)) {
@@ -112,6 +121,8 @@ export function buildIndex(files: readonly SourceFile[]): ProjectIndex {
 							const dir = join(dirname(path), inner(entry));
 							if (dir !== undefined) index.graphicsPaths.push(dir);
 						}
+					} else if (args.length > 0) {
+						uses.push({ path, text, cmd: node });
 					}
 				}
 				if ("children" in node)
@@ -119,6 +130,24 @@ export function buildIndex(files: readonly SourceFile[]): ProjectIndex {
 			}
 		};
 		visit(scan(text).children, true);
+	}
+	// A label a user macro passes to `\label`, such as the third argument of
+	// `\fig{a.pdf}{Caption.}{fig:a}`, located at the whole use.
+	// ponytail: macros are pooled across files, the last definition read
+	// winning, as labels are. Scope them per entry file with definedMacros
+	// if two documents in one repository define a macro differently.
+	const macros = new Map<string, Macro>();
+	for (const steps of index.definitions.values())
+		for (const step of steps)
+			if ("name" in step) macros.set(step.name, step.macro);
+	for (const { path, text, cmd } of uses) {
+		const macro = macros.get(cmd.name);
+		const n = macro ? labelParameter(macro) : undefined;
+		if (!macro || !n) continue;
+		const arg = macroArgs(macro, cmd.args).args[n - 1];
+		if (typeof arg !== "object") continue;
+		const key = text.slice(arg.from + 1, arg.to - 1).trim();
+		add(index.labels, key, { path, from: cmd.from, to: cmd.to });
 	}
 	return index;
 }

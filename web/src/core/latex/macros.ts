@@ -1,6 +1,7 @@
 // User macros: what a manuscript defines with `\newcommand` and its kin or
 // a simple `\def`, read from the source text, and what the inline view does
 // with it: hand it to KaTeX for math, and draw plain values in prose.
+import type { Group } from "./scan";
 
 /** A macro the manuscript defines. */
 export interface Macro {
@@ -124,6 +125,39 @@ function closing(text: string, open: number): number {
 }
 
 const plain = /^[^\\{}$%#&^_~]+$/;
+
+/**
+ * What a use of `macro` passes for each parameter (`args[0]` fills `#1`),
+ * from the groups that follow the command: a bracket group or the default
+ * for an optional first parameter, and a closed brace group for each other
+ * one. Stops at the first parameter the use leaves unfilled; `next` is the
+ * index of the first group no parameter takes.
+ */
+export function macroArgs(
+	macro: Macro,
+	groups: readonly (Group | undefined)[],
+): { args: (Group | string)[]; next: number } {
+	const args: (Group | string)[] = [];
+	let next = 0;
+	for (let n = 1; n <= macro.params; n++) {
+		const g = groups[next];
+		const optional = n === 1 && macro.optional !== undefined;
+		if (optional && !g?.bracket) {
+			args.push(macro.optional ?? "");
+			continue;
+		}
+		if (!g?.closed || g.bracket !== optional) break;
+		args.push(g);
+		next++;
+	}
+	return { args, next };
+}
+
+/** The parameter a macro's body passes whole to `\label`: 1 for `#1`. */
+export function labelParameter(macro: Macro): number | undefined {
+	const n = /\\label\s*\{\s*#([1-9])\s*\}/.exec(macro.body)?.[1];
+	return n ? Number(n) : undefined;
+}
 
 /**
  * The text a macro stands for when it takes no parameters and its body is

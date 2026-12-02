@@ -64,6 +64,29 @@ describe("buildIndex", () => {
 		expect([...index.citations.keys()]).toEqual(["smith", "jones"]);
 	});
 
+	test("a label a user macro passes to \\label counts, wherever the macro is used", () => {
+		const main = [
+			"\\newcommand{\\fig}[3]{\\begin{figure}\\includegraphics{#1}\\caption{#2}\\label{#3}\\end{figure}}",
+			"\\newcommand{\\figo}[3][1]{\\includegraphics[scale=#1]{#2}\\label{#3}}",
+			"\\newcommand{\\note}[1]{\\textbf{#1}}",
+			"\\fig{a.pdf}{A.}{fig:a}",
+			"\\figo{b.pdf}{fig:b} \\figo[2]{c.pdf}{fig:c}",
+			"\\note{not:a:label}",
+		].join("\n");
+		const index = buildIndex([
+			{ path: "main.tex", text: main },
+			{ path: "sections/more.tex", text: "\\fig{d.pdf}{D.}{fig:d}" },
+		]);
+		for (const key of ["fig:a", "fig:b", "fig:c", "fig:d"])
+			expect(index.labels.has(key), key).toBe(true);
+		expect(index.labels.has("not:a:label")).toBe(false);
+		const [a] = index.labels.get("fig:a") ?? [];
+		expect(main.slice(a?.from, a?.to)).toBe("\\fig{a.pdf}{A.}{fig:a}");
+		expect(index.labels.get("fig:d")?.map((l) => l.path)).toEqual([
+			"sections/more.tex",
+		]);
+	});
+
 	test("include graph resolves like TeX and survives a cycle", () => {
 		const index = buildIndex([
 			{
