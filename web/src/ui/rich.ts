@@ -47,6 +47,8 @@ export interface RichConfig {
 	repoFiles: () => ReadonlySet<string>;
 	/** A URL for an image of a repository file, or a rejection. */
 	figure: (path: string) => Promise<string>;
+	/** Show the figure at a repository path enlarged, on a click. */
+	enlarge: (path: string) => void;
 	/** Show comments and changes markup; false is the clean reading view. */
 	markup: boolean;
 }
@@ -189,7 +191,12 @@ function decoration(
 				);
 				if (resolved) prefetch(resolved, config.figure);
 				return Decoration.replace({
-					widget: new FigureWidget(w.path, resolved, config.figure),
+					widget: new FigureWidget(
+						w.path,
+						resolved,
+						config.figure,
+						config.enlarge,
+					),
 					block: p.block,
 				});
 			}
@@ -524,6 +531,7 @@ class FigureWidget extends WidgetType {
 		readonly written: string,
 		readonly resolved: string | undefined,
 		readonly load: (path: string) => Promise<string>,
+		readonly enlarge: (path: string) => void,
 	) {
 		super();
 	}
@@ -547,7 +555,7 @@ class FigureWidget extends WidgetType {
 			img.alt = this.written;
 			img.src = url;
 			img.title = "Click to enlarge";
-			img.addEventListener("click", () => enlarge(url, this.written));
+			img.addEventListener("click", () => this.enlarge(resolved));
 			img.addEventListener("load", () => {
 				figures.set(resolved, { url, height: box.offsetHeight });
 				view.requestMeasure();
@@ -575,20 +583,4 @@ class FigureWidget extends WidgetType {
 	override ignoreEvent(e: Event) {
 		return e.target instanceof HTMLImageElement;
 	}
-}
-
-/** The figure at `url` as large as the window allows, until Escape or a click. */
-function enlarge(url: string, name: string) {
-	const dialog = el("dialog", "figure-zoom");
-	dialog.setAttribute("aria-label", name);
-	const img = el("img", "");
-	img.src = url;
-	img.alt = name;
-	const close = el("button", "quiet", "Close");
-	close.type = "button";
-	dialog.append(img, close);
-	dialog.addEventListener("click", () => dialog.close());
-	dialog.addEventListener("close", () => dialog.remove());
-	document.body.append(dialog);
-	dialog.showModal();
 }

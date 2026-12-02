@@ -252,7 +252,7 @@ test.describe("rendering", () => {
 		await expect(table.getByRole("cell", { name: "1.37" })).toBeVisible();
 	});
 
-	test("Figures: a click shows the figure larger, and Escape or a click closes it", async ({
+	test("Figures: a click shows the figure larger, and Escape, Close, or a click outside it closes it", async ({
 		page,
 	}) => {
 		await openPaper(page);
@@ -271,13 +271,105 @@ test.describe("rendering", () => {
 		await expect(large).toBeVisible();
 		expect((await large.boundingBox())?.width).toBeGreaterThan(inline * 2);
 		await expect(source).toHaveCount(0);
+		await large.click();
+		await expect(zoom).toBeVisible();
 		await page.keyboard.press("Escape");
 		await expect(zoom).toHaveCount(0);
 
 		await image.click();
-		await large.click();
+		await zoom.getByRole("button", { name: "Close" }).click();
+		await expect(zoom).toHaveCount(0);
+
+		await image.click();
+		await expect(large).toBeVisible();
+		await page.mouse.click(3, 3);
 		await expect(zoom).toHaveCount(0);
 		await expect(source).toHaveCount(0);
+	});
+
+	test("Figures: the enlarged figure zooms toward the pointer and pans, and a PDF is redrawn sharp", async ({
+		page,
+		server,
+	}) => {
+		await openPaper(page);
+		writeFileSync(join(server.paper, "figures/plot.pdf"), onePagePdf());
+		writeFileSync(
+			join(server.paper, "main.tex"),
+			original.replace("figures/trace.png", "figures/plot.pdf"),
+		);
+		await page.reload();
+		const image = editor(page).getByRole("img", { name: "figures/plot.pdf" });
+		await expect(async () => {
+			await select(page, "shows the mean eye position");
+			await expect(image).toBeAttached({ timeout: 1000 });
+		}).toPass();
+		await image.click();
+		const zoom = page.getByRole("dialog", { name: "figures/plot.pdf" });
+		const large = zoom.getByRole("img", { name: "figures/plot.pdf" });
+		await expect(large).toBeVisible();
+		const box = async () => {
+			const b = await large.boundingBox();
+			if (!b) throw new Error("the enlarged figure has no box");
+			return b;
+		};
+		const fit = await box();
+
+		// The wheel zooms in, and the spot under the pointer stays under it.
+		const at = { x: fit.x + fit.width / 4, y: fit.y + fit.height / 4 };
+		await page.mouse.move(at.x, at.y);
+		await page.mouse.wheel(0, -600);
+		await expect
+			.poll(async () => (await box()).width)
+			.toBeGreaterThan(fit.width * 2.5);
+		const zoomed = await box();
+		expect((at.x - zoomed.x) / zoomed.width).toBeCloseTo(0.25, 1);
+		expect((at.y - zoomed.y) / zoomed.height).toBeCloseTo(0.25, 1);
+
+		// A drag pans by the distance dragged, and does not close the view.
+		await page.mouse.down();
+		await page.mouse.move(at.x - 120, at.y - 60, { steps: 5 });
+		await page.mouse.up();
+		const panned = await box();
+		expect(Math.abs(panned.x - (zoomed.x - 120))).toBeLessThan(2);
+		expect(Math.abs(panned.y - (zoomed.y - 60))).toBeLessThan(2);
+		await expect(zoom).toBeVisible();
+
+		// Once still, the PDF is drawn again at screen resolution: the blue
+		// page fills the middle of a canvas as wide as the view in pixels.
+		const sharp = zoom.locator("canvas");
+		await expect(sharp).toBeVisible();
+		const drawn = await sharp.evaluate((c: HTMLCanvasElement) => ({
+			width: c.width,
+			screen: Math.floor(c.getBoundingClientRect().width * devicePixelRatio),
+			middle: Array.from(
+				c.getContext("2d")?.getImageData(c.width / 2, c.height / 2, 1, 1)
+					.data ?? [],
+			),
+		}));
+		expect(drawn.width).toBeGreaterThanOrEqual(drawn.screen);
+		expect(drawn.middle.slice(0, 3)).toEqual([0, 0, 255]);
+
+		// Keys and buttons: 0 fits, Zoom in and + zoom in, Fit fits.
+		await page.keyboard.press("0");
+		await expect
+			.poll(async () => (await box()).width)
+			.toBeCloseTo(fit.width, 0);
+		await zoom.getByRole("button", { name: "Zoom in" }).click();
+		await expect
+			.poll(async () => (await box()).width)
+			.toBeGreaterThan(fit.width * 1.2);
+		await zoom.getByRole("button", { name: "Fit" }).click();
+		await expect
+			.poll(async () => (await box()).width)
+			.toBeCloseTo(fit.width, 0);
+		await page.keyboard.press("+");
+		await expect
+			.poll(async () => (await box()).width)
+			.toBeGreaterThan(fit.width * 1.2);
+		await page.keyboard.press("-");
+		await expect
+			.poll(async () => (await box()).width)
+			.toBeCloseTo(fit.width, 0);
 	});
 
 	test("Figures: a PDF figure placed through the manuscript's own macro renders, with its caption and label", async ({

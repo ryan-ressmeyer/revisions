@@ -1546,23 +1546,61 @@ summary {
 	max-width: none;
 	max-height: none;
 	padding: 0.5rem;
-	cursor: zoom-out;
 }
 
 .figure-zoom[open] {
 	display: flex;
 	flex-direction: column;
+	gap: 0.5rem;
+}
+
+.figure-zoom-bar {
+	display: flex;
 	align-items: center;
 	gap: 0.5rem;
 }
 
-.figure-zoom img {
+.figure-zoom-name {
+	flex: 1;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.figure-zoom-stage {
+	position: relative;
 	flex: 1;
 	min-height: 0;
-	width: 100%;
-	object-fit: contain;
+	overflow: hidden;
 	background: #fff;
 	border-radius: 4px;
+	cursor: grab;
+	touch-action: none;
+	user-select: none;
+}
+
+.figure-zoom-stage:active {
+	cursor: grabbing;
+}
+
+.figure-zoom-stage img {
+	position: absolute;
+	left: 0;
+	top: 0;
+	max-width: none;
+	transform-origin: 0 0;
+}
+
+.figure-zoom-sharp {
+	position: absolute;
+	inset: 0;
+	pointer-events: none;
+}
+
+.figure-zoom-sharp canvas {
+	display: block;
+	width: 100%;
+	height: 100%;
 }
 
 .rich-figure.loading {

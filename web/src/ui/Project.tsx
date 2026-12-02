@@ -60,6 +60,7 @@ import type { FileSync, SyncStatus } from "../core/sync/sync";
 import { Editor, goToLine } from "./Editor";
 import { editFilter } from "./edits";
 import { explain, isCode } from "./errors";
+import { FigureZoom } from "./FigureZoom";
 import { FileTree } from "./FileTree";
 import { figureUrl } from "./figures";
 import { loadFile, openFileSync } from "./files";
@@ -173,6 +174,8 @@ export function ProjectView({
 	]);
 	// An image from the file tree, shown read-only in place of the editor.
 	const [preview, setPreview] = useState<string | null>(null);
+	// A figure clicked in the inline view, shown enlarged.
+	const [zoomed, setZoomed] = useState<string | null>(null);
 	const showEditor = useCallback(
 		() => setPanes((p) => (p === "pdf" ? "both" : p)),
 		[setPanes],
@@ -248,6 +251,7 @@ export function ProjectView({
 						sources: sourceFiles,
 						repoFiles: repoPaths,
 						figure: (p) => figureUrl(id, p),
+						enlarge: setZoomed,
 						markup,
 					})
 				: [],
@@ -1176,6 +1180,13 @@ export function ProjectView({
 								/>
 							</div>
 							{file && <FileBanners sync={file.sync} />}
+							{zoomed && (
+								<FigureZoom
+									id={id}
+									path={zoomed}
+									onClose={() => setZoomed(null)}
+								/>
+							)}
 							{preview && (
 								<div className="file-preview">
 									<div className="file-preview-head">
