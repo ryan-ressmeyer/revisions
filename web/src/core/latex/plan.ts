@@ -478,7 +478,25 @@ export function buildPlan(
 		const fig = figureMacro(text, cmd, macros);
 		if (fig) {
 			widget({ from: cmd.from, to: fig.to }, { kind: "image", path: fig.path });
-			for (const g of fig.rest) walk(g.children, undefined);
+			for (const { arg, role } of fig.rest) {
+				const key = inner(arg).trim();
+				if (role === "label" && key) {
+					widget(arg, { kind: "label", command: "label", key });
+					continue;
+				}
+				if (role !== "caption") {
+					walk(arg.children, undefined);
+					continue;
+				}
+				// Its own group, so typing in the caption keeps the figure drawn.
+				const g = group(arg.from, arg.to);
+				hide(arg.from, arg.from + 1, g);
+				mark({ from: arg.from + 1, to: arg.to - 1 }, g, "caption", {
+					float: "figure",
+				});
+				walk(arg.children, undefined);
+				hide(arg.to - 1, arg.to, g);
+			}
 			return true;
 		}
 		const v = valueWidget(cmd, macros);
@@ -724,16 +742,27 @@ function valueWidget(cmd: Command, macros: Macros): ValueWidget | undefined {
 const graphicsParam =
 	/\\includegraphics\s*(?:\[[^\]]*\])?\s*\{([^{}]*#[1-9][^{}]*)\}/;
 
+// The parameter a macro body passes whole to `\caption` or `\label`.
+const captionParam = /\\caption\s*(?:\[[^\]]*\])?\s*\{\s*#([1-9])\s*\}/;
+const labelParam = /\\label\s*\{\s*#([1-9])\s*\}/;
+
 /**
  * A use of a user macro whose definition passes its parameters to
  * `\includegraphics` as the path: the path this use names, where the
- * arguments that fill it end, and the arguments after those.
+ * arguments that fill it end, and the arguments after those, each with the
+ * role the body gives it.
  */
 function figureMacro(
 	text: string,
 	cmd: Command,
 	macros: Macros,
-): { path: string; to: number; rest: Group[] } | undefined {
+):
+	| {
+			path: string;
+			to: number;
+			rest: { arg: Group; role?: "caption" | "label" }[];
+	  }
+	| undefined {
 	const macro = macros.get(cmd.name);
 	const template = macro && graphicsParam.exec(macro.body)?.[1];
 	if (!macro || !template) return undefined;
@@ -759,7 +788,20 @@ function figureMacro(
 	const path = template
 		.replace(/#([1-9])/g, (_, n) => values[Number(n) - 1] ?? "")
 		.trim();
-	const rest = cmd.args.slice(k).filter((g): g is Group => g !== undefined);
+	const caption = Number(captionParam.exec(macro.body)?.[1]);
+	const label = Number(labelParam.exec(macro.body)?.[1]);
+	const rest = cmd.args.slice(k).flatMap((arg, i) => {
+		if (!arg) return [];
+		const n = values.length + 1 + i;
+		const filled = arg.closed && !arg.bracket && n <= macro.params;
+		const role =
+			filled && n === caption
+				? ("caption" as const)
+				: filled && n === label
+					? ("label" as const)
+					: undefined;
+		return [role ? { arg, role } : { arg }];
+	});
 	return { path, to, rest };
 }
 

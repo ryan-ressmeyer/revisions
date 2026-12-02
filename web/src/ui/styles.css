@@ -1440,6 +1440,12 @@ summary {
 	font-family: var(--font);
 	font-size: 0.88em;
 	color: var(--muted);
+	/* A faint rule ties the caption to its figure. Each wrapped line draws its
+	   own piece, padded so the pieces meet. */
+	border-left: 2px solid var(--border);
+	padding: 0.4em 0 0.4em 0.6em;
+	-webkit-box-decoration-break: clone;
+	box-decoration-break: clone;
 }
 
 .editor .cm-editor.rich .rich-list {

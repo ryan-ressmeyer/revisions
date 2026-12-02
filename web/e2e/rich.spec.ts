@@ -280,7 +280,7 @@ test.describe("rendering", () => {
 		await expect(source).toHaveCount(0);
 	});
 
-	test("Figures: a PDF figure placed through the manuscript's own macro renders", async ({
+	test("Figures: a PDF figure placed through the manuscript's own macro renders, with its caption and label", async ({
 		page,
 		server,
 	}) => {
@@ -291,11 +291,11 @@ test.describe("rendering", () => {
 			original
 				.replace(
 					"\\begin{document}",
-					"\\newcommand{\\fig}[2]{\\begin{figure}\\includegraphics{#1}\\caption{#2}\\end{figure}}\n\\begin{document}",
+					"\\newcommand{\\fig}[3]{\\begin{figure}\\includegraphics{#1}\\caption{#2}\\label{#3}\\end{figure}}\n\\begin{document}",
 				)
 				.replace(
 					"\\begin{figure}[ht]",
-					"\\fig{figures/plot.pdf}{A plot.}\n\\begin{figure}[ht]",
+					"\\fig{figures/plot.pdf}{A plot of gain.}{fig:plot}\n\\begin{figure}[ht]",
 				),
 		);
 		await page.reload();
@@ -307,6 +307,9 @@ test.describe("rendering", () => {
 		await expect
 			.poll(() => image.evaluate((el) => (el as HTMLImageElement).naturalWidth))
 			.toBeGreaterThan(0);
+		await expect(editor(page).getByText("A plot of gain.")).toBeVisible();
+		await expect(editor(page).getByLabel("Label: fig:plot")).toBeVisible();
+		await expect(editor(page).getByText("{A plot")).toHaveCount(0);
 	});
 
 	test("Figures: an SVG figure opened on its own cannot act as the app", async ({

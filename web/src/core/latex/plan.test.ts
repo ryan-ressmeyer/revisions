@@ -775,14 +775,33 @@ describe("user macros", () => {
 				"",
 			].join("\n"),
 		);
-		expect(show(text, widgets(plan))).toEqual([
+		expect(show(text, plan.primitives)).toEqual([
 			["image", "\\fig{figure-1.pdf}"],
+			["hide", "{"],
+			["caption", "A \\textbf{bold} caption."],
+			["hide", "\\textbf{"],
+			["bold", "bold"],
+			["hide", "}"],
+			["hide", "}"],
+			["label", "{fig:one}"],
 		]);
-		expect(widgets(plan)[0]).toMatchObject({
-			block: false,
-			widget: { kind: "image", path: "figure-1.pdf" },
-		});
-		expect(show(text, plan.primitives)).toContainEqual(["bold", "bold"]);
+		expect(widgets(plan)).toMatchObject([
+			{ block: false, widget: { kind: "image", path: "figure-1.pdf" } },
+			{ widget: { kind: "label", command: "label", key: "fig:one" } },
+		]);
+		expect(plan.primitives[2]).toMatchObject({ attrs: { float: "figure" } });
+
+		// Typing in the caption reveals only the caption's braces.
+		const at = text.indexOf("caption.");
+		const revealed = revealSelection(plan, [{ from: at, to: at }]);
+		expect(show(text, revealed.primitives)).toEqual([
+			["image", "\\fig{figure-1.pdf}"],
+			["caption", "A \\textbf{bold} caption."],
+			["hide", "\\textbf{"],
+			["bold", "bold"],
+			["hide", "}"],
+			["label", "{fig:one}"],
+		]);
 	});
 
 	test("a figure macro with an optional first parameter reads its path from the right argument", () => {
