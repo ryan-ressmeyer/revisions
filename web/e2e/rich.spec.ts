@@ -5,6 +5,7 @@ import {
 	expect,
 	inlineNotes,
 	layoutBlock,
+	onePagePdf,
 	openFromTree,
 	openPaper,
 	type Server,
@@ -249,6 +250,35 @@ test.describe("rendering", () => {
 		const table = editor(page).getByRole("table");
 		await expect(table.getByRole("row")).toHaveCount(4);
 		await expect(table.getByRole("cell", { name: "1.37" })).toBeVisible();
+	});
+
+	test("Figures: a PDF figure placed through the manuscript's own macro renders", async ({
+		page,
+		server,
+	}) => {
+		await openPaper(page);
+		writeFileSync(join(server.paper, "figures/plot.pdf"), onePagePdf());
+		writeFileSync(
+			join(server.paper, "main.tex"),
+			original
+				.replace(
+					"\\begin{document}",
+					"\\newcommand{\\fig}[2]{\\begin{figure}\\includegraphics{#1}\\caption{#2}\\end{figure}}\n\\begin{document}",
+				)
+				.replace(
+					"\\begin{figure}[ht]",
+					"\\fig{figures/plot.pdf}{A plot.}\n\\begin{figure}[ht]",
+				),
+		);
+		await page.reload();
+		const image = editor(page).getByRole("img", { name: "figures/plot.pdf" });
+		await expect(async () => {
+			await select(page, "shows the mean eye position");
+			await expect(image).toBeAttached({ timeout: 1000 });
+		}).toPass();
+		await expect
+			.poll(() => image.evaluate((el) => (el as HTMLImageElement).naturalWidth))
+			.toBeGreaterThan(0);
 	});
 
 	test("Figures: an SVG figure opened on its own cannot act as the app", async ({

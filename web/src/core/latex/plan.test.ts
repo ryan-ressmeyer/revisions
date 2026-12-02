@@ -762,6 +762,44 @@ describe("user macros", () => {
 		expect(plan.primitives).toEqual([]);
 	});
 
+	test("a macro that wraps \\includegraphics shows the figure its argument names", () => {
+		const { text, plan } = planWith(
+			"\\fig{figure-1.pdf}{A \\textbf{bold} caption.}{fig:one}",
+			[
+				"\\newcommand{\\fig}[3]{%",
+				"\\begin{figure}[p]",
+				"\\includegraphics[width=\\textwidth,",
+				"  keepaspectratio]{#1}",
+				"\\caption{#2}\\label{#3}",
+				"\\end{figure}}",
+				"",
+			].join("\n"),
+		);
+		expect(show(text, widgets(plan))).toEqual([
+			["image", "\\fig{figure-1.pdf}"],
+		]);
+		expect(widgets(plan)[0]).toMatchObject({
+			block: false,
+			widget: { kind: "image", path: "figure-1.pdf" },
+		});
+		expect(show(text, plan.primitives)).toContainEqual(["bold", "bold"]);
+	});
+
+	test("a figure macro with an optional first parameter reads its path from the right argument", () => {
+		const { text, plan } = planWith(
+			"\\figo{a}{x} and \\figo[0.5]{b}{y}",
+			"\\newcommand{\\figo}[3][1]{\\includegraphics[scale=#1]{figures/#2}#3}\n",
+		);
+		expect(show(text, widgets(plan))).toEqual([
+			["image", "\\figo{a}"],
+			["image", "\\figo[0.5]{b}"],
+		]);
+		expect(widgets(plan).map((p) => p.widget)).toMatchObject([
+			{ kind: "image", path: "figures/a" },
+			{ kind: "image", path: "figures/b" },
+		]);
+	});
+
 	test("definitions in the body stay as written", () => {
 		const { plan } = planWith(
 			"\\newcommand{\\Later}{5}\\renewcommand{\\Units}{7}\\def\\X{\\Units}",

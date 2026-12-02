@@ -475,6 +475,12 @@ export function buildPlan(
 			return true;
 		}
 		if (change(cmd)) return true;
+		const fig = figureMacro(text, cmd, macros);
+		if (fig) {
+			widget({ from: cmd.from, to: fig.to }, { kind: "image", path: fig.path });
+			for (const g of fig.rest) walk(g.children, undefined);
+			return true;
+		}
 		const v = valueWidget(cmd, macros);
 		if (v) widget(cmd, v);
 		return !!v;
@@ -712,6 +718,49 @@ function valueWidget(cmd: Command, macros: Macros): ValueWidget | undefined {
 	return text === undefined
 		? undefined
 		: { kind: "value", name: cmd.name, text };
+}
+
+// `\includegraphics[...]{path}` in a macro body whose path uses a parameter.
+const graphicsParam =
+	/\\includegraphics\s*(?:\[[^\]]*\])?\s*\{([^{}]*#[1-9][^{}]*)\}/;
+
+/**
+ * A use of a user macro whose definition passes its parameters to
+ * `\includegraphics` as the path: the path this use names, where the
+ * arguments that fill it end, and the arguments after those.
+ */
+function figureMacro(
+	text: string,
+	cmd: Command,
+	macros: Macros,
+): { path: string; to: number; rest: Group[] } | undefined {
+	const macro = macros.get(cmd.name);
+	const template = macro && graphicsParam.exec(macro.body)?.[1];
+	if (!macro || !template) return undefined;
+	const used = Math.max(
+		...Array.from(template.matchAll(/#([1-9])/g), (m) => Number(m[1])),
+	);
+	if (used > macro.params) return undefined;
+	const values: string[] = [];
+	let to = cmd.children[0]?.to ?? cmd.from;
+	let k = 0;
+	for (let n = 1; n <= used; n++) {
+		const a = cmd.args[k];
+		if (n === 1 && macro.optional !== undefined && !a?.bracket) {
+			values.push(macro.optional);
+			continue;
+		}
+		const optional = n === 1 && macro.optional !== undefined;
+		if (!a?.closed || a.bracket !== optional) return undefined;
+		values.push(text.slice(a.from + 1, a.to - 1));
+		to = a.to;
+		k++;
+	}
+	const path = template
+		.replace(/#([1-9])/g, (_, n) => values[Number(n) - 1] ?? "")
+		.trim();
+	const rest = cmd.args.slice(k).filter((g): g is Group => g !== undefined);
+	return { path, to, rest };
 }
 
 function mathWidget(text: string, node: MathNode, macros: Macros): MathWidget {

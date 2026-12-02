@@ -32,6 +32,7 @@ Every Scenario in `specs/overview.md` and then `specs/git-workflow.md`, grouped 
 | Cursor entry | `web/src/core/latex/plan.test.ts: "Cursor entry: a selection inside a display equation reveals only that equation"`; `web/e2e/rich.spec.ts: "Cursor entry: a display equation shows its source while the cursor is in it"` |
 | Unresolved citation | `web/src/core/latex/plan.test.ts: "Unresolved citation: keys and labels resolve against the repository"`; `web/e2e/rich.spec.ts: "Unresolved citation: chips say whether keys resolve, across files and before a build"` |
 | Manuscript macros | `web/src/core/latex/macros.test.ts` (every definition form, include order, hostile definitions, macros for KaTeX, values); `web/src/core/latex/plan.test.ts: "the fixture: stats from an \\input file in the preamble reach an included section"`, `"a value macro in prose is drawn as its value, in all three forms"`, `"math carries the macros it uses, and a changed definition changes the widget"`; `web/e2e/rich.spec.ts: "User macros: formulas use the manuscript's definitions, values show in prose, and a changed definition redraws"` |
+| Figure through a macro | `web/src/core/latex/plan.test.ts: "a macro that wraps \\includegraphics shows the figure its argument names"`, `"a figure macro with an optional first parameter reads its path from the right argument"`; `web/e2e/rich.spec.ts: "Figures: a PDF figure placed through the manuscript's own macro renders"` |
 
 ## Single line breaks flow
 
