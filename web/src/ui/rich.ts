@@ -546,6 +546,8 @@ class FigureWidget extends WidgetType {
 			const img = document.createElement("img");
 			img.alt = this.written;
 			img.src = url;
+			img.title = "Click to enlarge";
+			img.addEventListener("click", () => enlarge(url, this.written));
 			img.addEventListener("load", () => {
 				figures.set(resolved, { url, height: box.offsetHeight });
 				view.requestMeasure();
@@ -568,7 +570,25 @@ class FigureWidget extends WidgetType {
 	override get estimatedHeight() {
 		return (this.resolved && figures.get(this.resolved)?.height) || 200;
 	}
-	override ignoreEvent() {
-		return false;
+	// A click on the image enlarges it, so the editor leaves it alone; a click
+	// elsewhere in the figure places the cursor, which reveals the source.
+	override ignoreEvent(e: Event) {
+		return e.target instanceof HTMLImageElement;
 	}
+}
+
+/** The figure at `url` as large as the window allows, until Escape or a click. */
+function enlarge(url: string, name: string) {
+	const dialog = el("dialog", "figure-zoom");
+	dialog.setAttribute("aria-label", name);
+	const img = el("img", "");
+	img.src = url;
+	img.alt = name;
+	const close = el("button", "quiet", "Close");
+	close.type = "button";
+	dialog.append(img, close);
+	dialog.addEventListener("click", () => dialog.close());
+	dialog.addEventListener("close", () => dialog.remove());
+	document.body.append(dialog);
+	dialog.showModal();
 }

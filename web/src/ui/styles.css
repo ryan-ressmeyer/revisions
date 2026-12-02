@@ -1531,6 +1531,32 @@ summary {
 	max-height: 26rem;
 	border-radius: 4px;
 	background: #fff;
+	cursor: zoom-in;
+}
+
+.figure-zoom {
+	width: 95vw;
+	height: 95vh;
+	max-width: none;
+	max-height: none;
+	padding: 0.5rem;
+	cursor: zoom-out;
+}
+
+.figure-zoom[open] {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 0.5rem;
+}
+
+.figure-zoom img {
+	flex: 1;
+	min-height: 0;
+	width: 100%;
+	object-fit: contain;
+	background: #fff;
+	border-radius: 4px;
 }
 
 .rich-figure.loading {

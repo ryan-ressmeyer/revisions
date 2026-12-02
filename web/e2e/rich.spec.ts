@@ -252,6 +252,34 @@ test.describe("rendering", () => {
 		await expect(table.getByRole("cell", { name: "1.37" })).toBeVisible();
 	});
 
+	test("Figures: a click shows the figure larger, and Escape or a click closes it", async ({
+		page,
+	}) => {
+		await openPaper(page);
+		await select(page, "shows the mean eye position");
+		const image = editor(page).getByRole("img", { name: "figures/trace.png" });
+		await expect
+			.poll(() => image.evaluate((el) => (el as HTMLImageElement).naturalWidth))
+			.toBeGreaterThan(0);
+		const source = editor(page).getByText("\\includegraphics");
+		await expect(source).toHaveCount(0);
+		const inline = (await image.boundingBox())?.width ?? 0;
+
+		await image.click();
+		const zoom = page.getByRole("dialog", { name: "figures/trace.png" });
+		const large = zoom.getByRole("img", { name: "figures/trace.png" });
+		await expect(large).toBeVisible();
+		expect((await large.boundingBox())?.width).toBeGreaterThan(inline * 2);
+		await expect(source).toHaveCount(0);
+		await page.keyboard.press("Escape");
+		await expect(zoom).toHaveCount(0);
+
+		await image.click();
+		await large.click();
+		await expect(zoom).toHaveCount(0);
+		await expect(source).toHaveCount(0);
+	});
+
 	test("Figures: a PDF figure placed through the manuscript's own macro renders", async ({
 		page,
 		server,
