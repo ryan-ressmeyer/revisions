@@ -56,9 +56,10 @@ func TestProjectListsTrackedAndUntrackedFilesWithKinds(t *testing.T) {
 		"huge.tex":   strings.Repeat("x", 2<<20+1),
 	})
 	writeTree(t, root, map[string]string{
-		"draft.tex":      "untracked",
-		"main.aux":       "ignored",
-		"build/main.pdf": "ignored",
+		"draft.tex":        "untracked",
+		"main.aux":         "ignored",
+		"build/main.pdf":   "ignored",
+		"figures/plot.pdf": "%PDF-1.4",
 	})
 	os.Remove(filepath.Join(root, "supplement.tex")) // tracked but deleted
 	symlink(t, "main.tex", filepath.Join(root, "alias.tex"))
@@ -74,6 +75,7 @@ func TestProjectListsTrackedAndUntrackedFilesWithKinds(t *testing.T) {
 		".gitignore":           {".gitignore", "text", 13, time.Time{}},
 		"Makefile":             {"Makefile", "other", 5, time.Time{}},
 		"draft.tex":            {"draft.tex", "text", 9, time.Time{}},
+		"figures/plot.pdf":     {"figures/plot.pdf", "image", 8, time.Time{}},
 		"figures/trace.png":    {"figures/trace.png", "image", png.Size(), time.Time{}},
 		"huge.tex":             {"huge.tex", "other", 2<<20 + 1, time.Time{}}, // over 2 MiB
 		"main.tex":             got["main.tex"],

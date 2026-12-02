@@ -104,7 +104,7 @@ Revisions SHALL show a read-only PDF view beside an editable inline view and SHA
 
 ### Requirement: File tree
 
-Revisions SHALL show the repository's files as a tree in a sidebar that can be folded away, folders first, with the main document marked and the open file highlighted. Choosing a text file SHALL open it in the editor, after saving the current file; choosing an image SHALL show it read-only; any other file SHALL give a one-line explanation that it cannot be opened. The tree SHALL work from the keyboard [8].
+Revisions SHALL show the repository's files as a tree in a sidebar that can be folded away, folders first, with the main document marked and the open file highlighted. Choosing a text file SHALL open it in the editor, after saving the current file; choosing an image SHALL show it read-only, and choosing a PDF SHALL show its first page read-only, labelled as such [24]; any other file SHALL give a one-line explanation that it cannot be opened. The tree SHALL work from the keyboard [8].
 
 #### Scenario: Open from the tree
 

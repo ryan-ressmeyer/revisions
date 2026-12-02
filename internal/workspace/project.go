@@ -45,8 +45,9 @@ var textExts = map[string]bool{
 	".gitignore": true, ".gitattributes": true,
 }
 
-// Raster formats a browser shows in an <img>. PDF figures are "other".
-var imageExts = map[string]bool{".png": true, ".jpg": true, ".jpeg": true, ".gif": true}
+// Formats the UI shows as a picture: a browser draws the rasters, and pdf.js
+// draws the first page of a PDF.
+var imageExts = map[string]bool{".png": true, ".jpg": true, ".jpeg": true, ".gif": true, ".pdf": true}
 
 // Kind classifies a file by extension and size as "text", "image", or "other".
 func Kind(name string, size int64) string {

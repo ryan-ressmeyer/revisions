@@ -115,7 +115,7 @@ Names and semantics here are binding. An agent that must change the contract cha
 
 `text` in a save uses `\n` line breaks. The server maps it onto the bytes on disk as described under Byte-preserving saves.
 
-`files` lists every tracked or untracked, non-ignored regular file, sorted by path. Symbolic links and submodules are left out. `text` is a file with a known text extension, such as `.tex` or `.bib`, of at most 2 MiB. `image` is PNG, JPEG, or GIF. Everything else, including a PDF figure, is `other`.
+`files` lists every tracked or untracked, non-ignored regular file, sorted by path. Symbolic links and submodules are left out. `text` is a file with a known text extension, such as `.tex` or `.bib`, of at most 2 MiB. `image` is PNG, JPEG, GIF, or PDF; the UI shows the first page of a PDF. Everything else is `other`.
 
 `entryCandidates` holds the tracked `.tex` files with an uncommented `\documentclass`, sorted by path. An entry file, detected or configured, must have a name without a backtick, `$`, `"`, `\`, `%`, or control character; `latexmk` passes the name to a shell inside double quotes, where those would run a command, end the quoting, or expand a variable. When `.revisions.toml` names an entry, `entryFromConfig` is true and `entryCandidates` is empty; `entry` is then `""` if that file cannot be used. Otherwise `entry` is the user's stored choice while it is still a candidate, and the first candidate if not.
 

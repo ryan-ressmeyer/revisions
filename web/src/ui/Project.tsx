@@ -1181,7 +1181,11 @@ export function ProjectView({
 									<div className="file-preview-head">
 										<span>
 											<b>{preview}</b>{" "}
-											<span className="muted">Image, read-only</span>
+											<span className="muted">
+												{preview.toLowerCase().endsWith(".pdf")
+													? "First page of a PDF, read-only"
+													: "Image, read-only"}
+											</span>
 										</span>
 										<button
 											type="button"
@@ -2019,7 +2023,7 @@ function useStored<T extends string>(
 	return [value, setValue] as const;
 }
 
-/** An image from the repository, read-only. */
+/** An image from the repository, or a PDF's first page, read-only. */
 function FilePreview({ id, path }: { id: RepoId; path: string }) {
 	const [url, setUrl] = useState("");
 	const [failure, setFailure] = useState("");

@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Page } from "@playwright/test";
-import { expect, openFromTree, openPaper, test } from "./fixtures";
+import { expect, onePagePdf, openFromTree, openPaper, test } from "./fixtures";
 
 const tree = (page: Page) => page.getByRole("tree", { name: "Files" });
 const item = (page: Page, path: string) =>
@@ -63,12 +63,24 @@ test("File tree: folders first, the main document marked, text opens, images pre
 	await expect(editorPane(page).getByText("Introduction")).toBeVisible();
 
 	writeFileSync(join(server.paper, "data.bin"), "\u0000\u0001");
+	writeFileSync(join(server.paper, "figures/plot.pdf"), onePagePdf());
 	await page.reload();
 	await item(page, "data.bin").click();
 	await expect(
 		page.getByText("data.bin cannot be opened in Revisions"),
 	).toBeVisible();
 	await expect(item(page, "main.tex")).toHaveAttribute("aria-selected", "true");
+
+	// A PDF figure previews its first page.
+	await openFromTree(page, "figures/plot.pdf");
+	const pdf = editorPane(page).getByRole("img", { name: "figures/plot.pdf" });
+	await expect
+		.poll(() => pdf.evaluate((el) => (el as HTMLImageElement).naturalWidth))
+		.toBeGreaterThan(0);
+	await expect(
+		editorPane(page).getByText("First page of a PDF, read-only"),
+	).toBeVisible();
+	await openFromTree(page, "main.tex");
 
 	// The sidebar folds away, and stays folded after a reload.
 	const files = page.getByRole("button", { name: "Files" });
