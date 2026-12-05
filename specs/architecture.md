@@ -20,7 +20,7 @@ Redraft accumulated cruft because nothing constrained where new behaviour went [
 
 - Go, standard library only, with one exception: `github.com/zalando/go-keyring` for the operating-system keychain. HTTP routing uses `net/http` method-and-path patterns.
 - TypeScript in strict mode, React, CodeMirror 6, pdf.js (`pdfjs-dist`), KaTeX, nspell, built with Vite. Tests use Vitest. Biome lints and formats.
-- The spelling dictionaries are data in `web/dict/`, bundled by Vite and embedded with the rest of `web/dist`. `en_US.aff` and `en_US.dic` are SCOWL's US English Hunspell dictionary at a size larger than SCOWL's default of 60 [NEEDS CLARIFICATION: `en_US-large` (size 70) or `en_US-huge` (size 80), chosen by measuring each one's size, load time, and the real typos it accepts on the reference manuscript], kept with SCOWL's licence. `scientific.dic` is Revisions' own list of scientific words, one per line, seeded with the legitimate words the reference manuscript is flagged for [8, Q7].
+- The spelling dictionaries are data in `web/dict/`, bundled by Vite and embedded with the rest of `web/dist`. `en_US.aff` and `en_US.dic` are SCOWL's US English Hunspell dictionary at size 80 (`en_US-huge`), larger than SCOWL's default of 60, kept with SCOWL's licence. `scientific.dic` is Revisions' own list of scientific words, one per line, seeded with the legitimate words the reference manuscript is flagged for [8, Q7].
 - End-to-end tests use Playwright with the installed Chrome channel against the real binary.
 - Git and TeX are external programs run as child processes. Revisions links no Git or TeX library.
 
@@ -256,7 +256,7 @@ Compilation is a trusted-local operation. Disabling shell escape and `latexmkrc`
 - KaTeX runs once per distinct formula and set of macro definitions it uses, so a changed definition redraws only the formulas that use it, and figures are rasterised once per path; a widget scrolled back into view reuses that output. Widgets compare equal when their data is equal, so a re-plan with nothing changed keeps every widget's DOM. CodeMirror draws only about 1000 px beyond the visible area and offers no supported setting to draw more, so the cost of drawing a new line is what keeps scrolling smooth.
 - Spell checking is an extension added beside `richView`, so it exists only in Rich mode. `buildPlan` also returns `prose`, the sorted source ranges whose text is checked. Core's `spellingWords(text, prose)` splits them into words with `Intl.Segmenter`, keeping a word whole across `\-` and splitting it at hyphens. The arguments of these commands are not prose: `bibliographystyle`, `pagestyle`, `thispagestyle`, `pagenumbering`, `setcounter`, `addtocounter`, `stepcounter`, `newcounter`, `setlength`, `addtolength`, `vspace`, `hspace`, `linespread`, `fontsize`, `color`, `nocite`, siunitx's `SI`, `si`, `num`, `qty`, `unit`, and `ang`, the definitions `definedMacros` reads, `newenvironment`, and `renewenvironment`. Only the first argument of `textcolor` and `colorbox`, and the first two of `fcolorbox`, are not prose. Core's `bibNames(text)` returns the words of the `author` and `editor` fields of a `.bib` file, with braces removed.
 - The UI checks each word with nspell, loaded with the dictionary and given, as personal words, `scientific.dic`, the project's `words`, the names from `bibNames`, and the words ignored in this page. It caches each word's verdict, so a re-plan checks only words it has not seen, and it computes corrections only when the menu opens. The dictionary loads after the open file shows, and nothing is underlined until it has loaded. A misspelling is a mark decoration with `aria-invalid="spelling"`, left out for the word being typed: the word that touches the cursor and that the last edit changed. Ignored words are held in memory only. When the hash of `.revisions.toml` in `R/state` changes, the UI reloads the project, which carries `words`.
-- The spelling menu is a CodeMirror tooltip, opened by Mod-. or by a `contextmenu` event on a misspelling, which then cancels the browser's menu. A correction is dispatched as a user edit, so the tracked-change filter sees it. The count is a button over the editor's bottom-right corner. Next and Previous move the selection onto a misspelling, which reveals a table's source when the misspelling lies in one. Whether underlines show is kept in `localStorage` as `revisions.spelling`.
+- The spelling menu is a CodeMirror tooltip, opened by Mod-. or by a `contextmenu` event on a misspelling, which then cancels the browser's menu. A correction is dispatched as a user edit, so the tracked-change filter sees it. The count is a button over the editor's bottom-right corner. Next and Previous move the selection onto a misspelling, which reveals a table's source when the misspelling lies in one. Whether underlines show is kept in `localStorage` as `revisions.spelling`, and Next and Previous set it to shown.
 
 ### Updates
 
@@ -307,7 +307,7 @@ The programs are not signed by a developer. `curl` does not set the `com.apple.q
 
 ## Unresolved questions
 
-- [NEEDS CLARIFICATION: Which larger SCOWL dictionary, `en_US-large` (size 70) or `en_US-huge` (size 80), to ship, after measuring each one's size, load time, and the real typos it accepts on the reference manuscript.]
+None.
 
 ## Sources
 

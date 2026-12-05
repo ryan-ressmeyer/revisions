@@ -4,7 +4,7 @@ date: 2026-12-05
 source: conversation (Ryan Ressmeyer with Claude Code, spell-check research and interview, 2026-12-04 to 2026-12-05)
 
 ## Summary
-The owner asked for a spell checker in the inline view only, starting from research into options. After a survey of browser spell checking, JavaScript and WebAssembly checkers, and Overleaf's design, the owner chose Revisions' own checker: core finds the prose words, and nspell checks them against a Hunspell dictionary on the page. Ten interview questions followed, one at a time, and the owner approved the remaining details as defaults. The request, the questions, and the answers are verbatim in their own section.
+The owner asked for a spell checker in the inline view only, starting from research into options. After a survey of browser spell checking, JavaScript and WebAssembly checkers, and Overleaf's design, the owner chose Revisions' own checker: core finds the prose words, and nspell checks them against a Hunspell dictionary on the page. Ten interview questions followed, one at a time, and the owner approved the remaining details as defaults. Two questions the spec draft left open were settled afterwards: Revisions ships SCOWL's size 80, and Next and Previous show hidden underlines again. The request, the questions, and the answers are verbatim in their own section.
 
 ## Background
 - Rich and Source modes share one CodeMirror view per file. Rich mode is `richView`, added in `web/src/ui/Project.tsx` only when the mode is rich and the file is `.tex`, so an extension added beside it never reaches Source mode [1].
@@ -48,6 +48,7 @@ The owner asked for a spell checker in the inline view only, starting from resea
   - Misspellings get a wavy red underline and `aria-invalid="spelling"`.
   - The count reads, for example, "3 spelling mistakes". The show or hide choice is remembered per browser, and the count dims while the underlines are hidden.
   - Switching to Source removes the underlines and the count.
+- Settled after the draft: the SCOWL dictionary is size 80 (`en_US-huge`), with no measurement of sizes 70 and 80 first, and Next and Previous show the underlines again when they are hidden [9].
 
 ## Questions and answers (verbatim)
 
@@ -96,6 +97,9 @@ The owner asked for a spell checker in the inline view only, starting from resea
 **Defaults approval.**
 > This all look good. Draft the spec on a branch.
 
+**Follow-up on the draft's two open questions. Which larger dictionary to ship, SCOWL's size 70 or size 80? Should Next and Previous turn the underlines back on when they are hidden?**
+> Good, go ahead and For the clarification the we can ship the size 80 and the next and previous while hidden should turn underlines back on.
+
 ## References
 - [1] `web/src/ui/Project.tsx`, `web/src/ui/Editor.tsx`, `web/src/ui/rich.ts`, `web/src/core/latex/scan.ts`, `web/src/core/bib/bib.ts`, `internal/workspace/project.go`, `internal/server/server_test.go`, and `@codemirror/view`, at commit `3bc2e91`.
 - [2] `~/repos/redraft-editor/src/public/editor.ts`, line 624. Read-only reference.
@@ -105,3 +109,4 @@ The owner asked for a spell checker in the inline view only, starting from resea
 - [6] MDN, the `spellcheck` global attribute: https://developer.mozilla.org/docs/Web/HTML/Global_attributes/spellcheck
 - [7] Overleaf source, `services/web/frontend/js/features/source-editor/hunspell/` and `extensions/spelling/`: https://github.com/overleaf/overleaf
 - [8] `npm view` and `npm pack --dry-run` for each package, 2026-12-04; Harper: https://github.com/Automattic/harper and https://writewithharper.com/docs/harperjs/linting
+- [9] `specs/overview.md` and `specs/architecture.md` at commit `426d6b7`, the draft that left both questions open.

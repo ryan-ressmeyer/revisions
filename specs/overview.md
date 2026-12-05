@@ -305,7 +305,7 @@ Right-clicking an underlined word, or pressing Mod-. with the cursor in one, SHA
 
 Add to dictionary SHALL add the word to the `words` list of the `.revisions.toml` at the repository root, creating the file when it is absent. It SHALL keep the list one word per line in alphabetical order and SHALL keep every other byte of the file. The word SHALL stop being underlined at once, and the change to `.revisions.toml` SHALL show among the uncommitted changes like any other. A word is removed by editing `.revisions.toml`. When `.revisions.toml` changes on disk, as after Get latest, its list SHALL take effect without a reload [27, Q1]. Ignore SHALL stop underlining the word in every file until the page reloads, and SHALL store nothing [27, Q10].
 
-A small button at the bottom right of the editor SHALL show how many misspellings the open file holds. Clicking it SHALL open a menu that hides or shows the underlines and goes to the next or previous misspelling, each item showing its shortcut. Mod-; SHALL select the next misspelling after the cursor, and Mod-Shift-; the previous one, wrapping around within the open file [27, Q4, Q8, Q9]. The choice to hide the underlines SHALL be remembered in the browser, and while they are hidden the count SHALL stay, dimmed. [NEEDS CLARIFICATION: whether Next and Previous show the underlines again when they are hidden.] Spelling SHALL add no control to the top bar [27, Q4].
+A small button at the bottom right of the editor SHALL show how many misspellings the open file holds. Clicking it SHALL open a menu that hides or shows the underlines and goes to the next or previous misspelling, each item showing its shortcut. Mod-; SHALL select the next misspelling after the cursor, and Mod-Shift-; the previous one, wrapping around within the open file [27, Q4, Q8, Q9]. The choice to hide the underlines SHALL be remembered in the browser, and while they are hidden the count SHALL stay, dimmed. Next and Previous SHALL show hidden underlines again, as if the user had chosen to show them [27]. Spelling SHALL add no control to the top bar [27, Q4].
 
 #### Scenario: Misspelled word
 
@@ -361,6 +361,11 @@ A small button at the bottom right of the editor SHALL show how many misspelling
 
 - WHEN the user hides the underlines from the count's menu and reloads the page
 - THEN no word is underlined, and the count still shows, dimmed
+
+#### Scenario: Next shows hidden underlines
+
+- WHEN the underlines are hidden and the user presses Mod-;
+- THEN the next misspelling is selected, the underlines show again, and the count is no longer dimmed
 
 #### Scenario: Spelling on a snapshot
 
@@ -739,7 +744,6 @@ Overleaf also checks spelling in the browser with Hunspell and offers correction
 ## Unresolved questions
 
 - [NEEDS CLARIFICATION: How a kamaji-hosted share page would reach collaborators outside the tailnet. Deferred.]
-- [NEEDS CLARIFICATION: Whether Next and Previous misspelling show the underlines again when they are hidden.]
 
 ## Sources
 

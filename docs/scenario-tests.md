@@ -104,6 +104,7 @@ Every Scenario in `specs/overview.md` and then `specs/git-workflow.md`, grouped 
 | Names from the bibliography | pending |
 | Next misspelling | pending |
 | Hide underlines | pending |
+| Next shows hidden underlines | pending |
 | Spelling on a snapshot | pending |
 
 ## Colour scheme
