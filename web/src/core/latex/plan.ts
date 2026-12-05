@@ -324,6 +324,10 @@ const notProse = new Map<string, number>([
 	["href", 1],
 ]);
 
+// Whether `node` is a `[...]` argument: options or keys, never prose.
+const isOptions = (node: Node): boolean =>
+	node.kind === "group" && node.bracket;
+
 // The index of the first child of `cmd` past its arguments that are not prose.
 // ponytail: an unknown command's arguments are the groups touching it, so a
 // listed one written `\setlength{\x} {1pt}` leaves `{1pt}` as prose. Give it
@@ -349,7 +353,7 @@ function rawProse(text: string, nodes: Node[], prose: Range[]): void {
 			if (c?.kind === "deleted") continue;
 			const kids = c
 				? (node.args[1]?.children ?? [])
-				: node.children.slice(proseFrom(node));
+				: node.children.slice(proseFrom(node)).filter((n) => !isOptions(n));
 			rawProse(text, kids, prose);
 		}
 	}
@@ -653,8 +657,10 @@ export function buildPlan(
 			} else if (node.kind === "command") {
 				if (!command(node, float)) {
 					const from = proseFrom(node);
-					quietWalk(node.children.slice(0, from), float, depth);
-					walk(node.children.slice(from), float, depth);
+					for (const [i, kid] of node.children.entries()) {
+						if (i < from || isOptions(kid)) quietWalk([kid], float, depth);
+						else walk([kid], float, depth);
+					}
 				}
 			} else if (node.kind === "group") {
 				walk(node.children, float, depth);

@@ -989,13 +989,13 @@ describe("prose", () => {
 		expect(proseWords(text, clean)).toEqual(["inserted", "newer"]);
 	});
 
-	test("arguments that are names, lengths or keys are not prose; other commands' arguments are", () => {
+	test("arguments that are names, lengths or keys are not prose; other commands' brace arguments are", () => {
 		const text = [
 			"\\setcounter{section}{2} \\vspace{1em} \\vspace*{3mm} \\hspace*{2pt} \\SI{3}{\\metre}",
 			"\\bibliographystyle{plainnat} \\nocite{key} \\color{blue} \\num{4}",
 			"\\textcolor{red}{some text} \\textcolor[named]{BrickRed}{named}",
 			"\\colorbox{yellow}{boxed} \\fcolorbox{red}{blue}{framed}",
-			"Line\\\\[2pt] \\todo[inline]{unknown command}",
+			"Line\\\\[2pt] \\todo[inline]{unknown command} \\printbibliography[heading=bibintoc]",
 		].join("\n");
 		expect(proseWords(text)).toEqual([
 			"some",
@@ -1004,7 +1004,6 @@ describe("prose", () => {
 			"boxed",
 			"framed",
 			"Line",
-			"inline",
 			"unknown",
 			"command",
 		]);
