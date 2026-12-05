@@ -1,4 +1,5 @@
-// Citation keys from BibTeX source, without parsing the fields.
+// Citation keys and the names in author and editor fields, from BibTeX
+// source, without parsing the other fields.
 
 /** One bibliography entry. `from`/`to` cover `@type{key`. */
 export interface BibEntry {
@@ -54,6 +55,75 @@ function bodyEnd(text: string, open: number): number {
 		else if (c === "}") level--;
 		else if (paren && c === ")" && level === 1) level = 0;
 		if (level === 0) return i + 1;
+	}
+	return -1;
+}
+
+const nameField = /\b(?:author|editor)\s*=\s*/gi;
+// An accent command, as in `\"u`, `\"{u}`, `\'\i` or `\v{r}`, and its letter.
+const accent =
+	/\\(["'`^~=.]|[uvHckr](?![A-Za-z]))\s*(?:\{\s*)?\\?([A-Za-z])\s*\}?/g;
+// The Unicode combining mark of each accent command.
+const marks: Record<string, number> = {
+	'"': 0x308,
+	"'": 0x301,
+	"`": 0x300,
+	"^": 0x302,
+	"~": 0x303,
+	"=": 0x304,
+	".": 0x307,
+	u: 0x306,
+	v: 0x30c,
+	H: 0x30b,
+	c: 0x327,
+	k: 0x328,
+	r: 0x30a,
+};
+const nameWord = /[\p{L}\p{M}]+(?:['’][\p{L}\p{M}]+)*/gu;
+
+/**
+ * The words of the `author` and `editor` fields of every entry, each once,
+ * in source order, for the spell checker. Braces are removed and accent
+ * commands such as `{\"u}` read as the accented letter; `and`, initials and
+ * punctuation are not words. A field that never closes ends the search.
+ * ponytail: other commands are dropped, so `{\ss}` and `{\o}` lose their
+ * letter. Map them to `ß` and `ø` when a name needs it.
+ */
+export function bibNames(text: string): string[] {
+	const out = new Set<string>();
+	nameField.lastIndex = 0;
+	for (let m = nameField.exec(text); m; m = nameField.exec(text)) {
+		const open = nameField.lastIndex;
+		if (text[open] !== "{" && text[open] !== '"') continue;
+		const close = valueEnd(text, open);
+		if (close < 0) break;
+		nameField.lastIndex = close;
+		const value = text
+			.slice(open + 1, close)
+			.replace(
+				accent,
+				(_, a: string, letter: string) =>
+					`${letter}${String.fromCodePoint(marks[a] as number)}`,
+			)
+			.replace(/\\[A-Za-z]+|\\.|[{}]/g, "")
+			.normalize("NFC");
+		for (const [word] of value.matchAll(nameWord)) {
+			if (word.length > 1 && word !== "and") out.add(word);
+		}
+	}
+	return [...out];
+}
+
+// Offset of the `}` or `"` that closes the field value opening at `open`,
+// or -1 when it never closes.
+function valueEnd(text: string, open: number): number {
+	const quote = text[open] === '"';
+	let level = 0;
+	for (let i = open + 1; i < text.length; i++) {
+		const c = text[i];
+		if (c === "{") level++;
+		else if (c === "}" && level-- === 0) return quote ? -1 : i;
+		else if (c === '"' && quote && level === 0) return i;
 	}
 	return -1;
 }

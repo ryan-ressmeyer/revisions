@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { fixture } from "../latex/fixture";
-import { bibEntries } from "./bib";
+import { bibEntries, bibNames } from "./bib";
 
 test("the fixture bibliography lists its three entries", () => {
 	const text = fixture("refs.bib");
@@ -36,4 +36,45 @@ test("extraction tolerates odd layout and skips non-entries", () => {
 test("junk input yields no entries and does not throw", () => {
 	expect(bibEntries("")).toEqual([]);
 	expect(bibEntries("@@@{{{,,,@comment{{{")).toEqual([]);
+});
+
+test("Scenario Names from the bibliography: an author field gives each name once, without initials or and", () => {
+	const text =
+		"@article{hubel1962,\n  author = {Hubel, David H. and Wiesel, Torsten N.},\n  title = {Receptive fields},\n}";
+	expect(bibNames(text)).toEqual(["Hubel", "David", "Wiesel", "Torsten"]);
+});
+
+test("names come from editor fields and quoted values too, with braces and accents resolved", () => {
+	const text = [
+		"@book{a,",
+		"  title = {Cortex Words},",
+		'  editor = "M{\\"u}ller, J.-P. and {World Health Organization}",',
+		"  author = {Hubel, David},",
+		"  shortauthor = {Shorty},",
+		"}",
+		"@incollection{b, AUTHOR={O'Keefe, John and Garc{\\'\\i}a, Ana and Dvo{\\v{r}}{\\'a}k, A. and Hubel, D.}}",
+	].join("\n");
+	expect(bibNames(text)).toEqual([
+		"Müller",
+		"World",
+		"Health",
+		"Organization",
+		"Hubel",
+		"David",
+		"O'Keefe",
+		"John",
+		"García",
+		"Ana",
+		"Dvořák",
+	]);
+});
+
+test("a field that never closes ends the names without throwing", () => {
+	expect(
+		bibNames(
+			"@article{a, author = {Rolfs, Martin}}\n@article{b, author = {Open, Ended",
+		),
+	).toEqual(["Rolfs", "Martin"]);
+	expect(bibNames("")).toEqual([]);
+	expect(bibNames("author = author = {{{")).toEqual([]);
 });
