@@ -93,15 +93,15 @@ Every Scenario in `specs/overview.md` and then `specs/git-workflow.md`, grouped 
 
 | Scenario | Test |
 |---|---|
-| Misspelled word | pending |
-| LaTeX is not prose | pending |
-| Word being typed | pending |
+| Misspelled word | `web/e2e/spelling.spec.ts: "Misspelled word: teh is underlined in the inline view, and the raw source view shows it without an underline"` |
+| LaTeX is not prose | `web/e2e/spelling.spec.ts: "LaTeX is not prose: among a citation, math, a reference, a length and a comment, only teh in a footnote is underlined"` |
+| Word being typed | `web/e2e/spelling.spec.ts: "Word being typed: recieve is not underlined until the cursor leaves it"` |
 | Tracked correction | pending |
 | Add to dictionary | pending |
 | Add keeps the file | pending |
 | A co-author's words | pending |
 | Ignore a word | pending |
-| Names from the bibliography | pending |
+| Names from the bibliography | `web/e2e/spelling.spec.ts: "Names from the bibliography: Hubel and Wiesel in an author field are not underlined in prose"` |
 | Next misspelling | pending |
 | Hide underlines | pending |
 | Next shows hidden underlines | pending |

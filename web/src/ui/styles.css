@@ -2710,3 +2710,25 @@ pre.command {
 	min-width: 4rem;
 	flex-shrink: 1;
 }
+
+/* Spelling */
+
+.rich-misspelt {
+	text-decoration: underline wavy var(--danger);
+	text-decoration-skip-ink: none;
+	text-underline-offset: 3px;
+}
+
+.editor .spelling {
+	position: absolute;
+	right: 1.25rem;
+	bottom: 0.75rem;
+	z-index: 5;
+	font-size: 0.8rem;
+}
+
+.editor .spelling > button {
+	padding: 0.2rem 0.65rem;
+	border-radius: 999px;
+	box-shadow: var(--shadow);
+}

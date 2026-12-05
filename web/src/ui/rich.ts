@@ -4,6 +4,7 @@
 import {
 	type EditorState,
 	type Extension,
+	Facet,
 	type Range,
 	StateEffect,
 	StateField,
@@ -53,8 +54,13 @@ export interface RichConfig {
 	markup: boolean;
 }
 
-/** Dispatch after `sources` or `repoFiles` change to re-render. */
+/** Dispatch after `sources`, `repoFiles`, or the words list change to re-render. */
 export const refreshRich = StateEffect.define<null>();
+
+/** The open file's render plan, for extensions beside `richView`. */
+export const richPlan = Facet.define<Plan, Plan | undefined>({
+	combine: (plans) => plans[0],
+});
 
 interface RichState {
 	plan: Plan;
@@ -112,6 +118,7 @@ export function richView(config: RichConfig): Extension {
 		provide: (f) => [
 			EditorView.decorations.from(f, (v) => v.decorations),
 			EditorView.atomicRanges.of((view) => view.state.field(f).atomic),
+			richPlan.from(f, (v) => v.plan),
 		],
 	});
 	return [field, EditorView.editorAttributes.of({ class: "rich" })];

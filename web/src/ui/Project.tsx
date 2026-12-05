@@ -92,6 +92,7 @@ import {
 	useEditorState,
 } from "./Review";
 import { refreshRich, richView } from "./rich";
+import { spelling } from "./spelling";
 
 interface OpenFile {
 	path: string;
@@ -245,15 +246,18 @@ export function ProjectView({
 		const path = file?.path;
 		return [
 			rich && path
-				? richView({
-						path,
-						entry,
-						sources: sourceFiles,
-						repoFiles: repoPaths,
-						figure: (p) => figureUrl(id, p),
-						enlarge: setZoomed,
-						markup,
-					})
+				? [
+						richView({
+							path,
+							entry,
+							sources: sourceFiles,
+							repoFiles: repoPaths,
+							figure: (p) => figureUrl(id, p),
+							enlarge: setZoomed,
+							markup,
+						}),
+						spelling({ sources: sourceFiles }),
+					]
 				: [],
 			editFilter(rich, markup, isTex ? tracking : null, () =>
 				setNotice(
