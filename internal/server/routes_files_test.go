@@ -540,3 +540,124 @@ func TestStateTreeChangesWhenFilesComeAndGo(t *testing.T) {
 		t.Error("removing the figure did not bring the tree back")
 	}
 }
+
+type wordsBody struct{ Words []string }
+
+// Scenario: Add to dictionary, the server's half. The file is created, shows
+// as an uncommitted change, and comes back through R/project and R/state.
+func TestAddWordCreatesTheConfigAndReadsBack(t *testing.T) {
+	s := newTestServer(t)
+	root := fixtureRepo(t, s, nil)
+	add := func(word string) *httptest.ResponseRecorder {
+		return api(t, s, "POST", R+"/words", map[string]string{"word": word})
+	}
+
+	if got := decode[wordsBody](t, add("saccadic")); !reflect.DeepEqual(got.Words, []string{"saccadic"}) {
+		t.Fatalf("first word answered %q", got.Words)
+	}
+	want := []string{"foveal", "saccadic", "V1"}
+	decode[wordsBody](t, add("V1"))
+	if got := decode[wordsBody](t, add("foveal")); !reflect.DeepEqual(got.Words, want) {
+		t.Fatalf("answered %q, want %q", got.Words, want)
+	}
+	disk, _ := os.ReadFile(filepath.Join(root, ".revisions.toml"))
+	if string(disk) != "words = [\n  \"foveal\",\n  \"saccadic\",\n  \"V1\",\n]\n" {
+		t.Errorf(".revisions.toml holds %q", disk)
+	}
+	if got := gitIn(t, root, "status", "--porcelain"); got != "?? .revisions.toml" {
+		t.Errorf("git status:\n%s", got)
+	}
+
+	// A GET reads back what the POST wrote, and the poll reports the file's
+	// hash, which is how the UI learns that the list changed.
+	p := decode[projectBody](t, api(t, s, "GET", R+"/project", nil))
+	if !reflect.DeepEqual(p.Words, want) {
+		t.Errorf("project words %q, want %q", p.Words, want)
+	}
+	listed := false
+	for _, f := range p.Files {
+		listed = listed || f.Path == ".revisions.toml" && f.Kind == "text"
+	}
+	if !listed {
+		t.Error("the project's files lack .revisions.toml as text")
+	}
+	if st := decode[stateBody](t, api(t, s, "GET", R+"/state", nil)); st.Hashes[".revisions.toml"] != sha(disk) {
+		t.Errorf("state hash of .revisions.toml is %q, want %s", st.Hashes[".revisions.toml"], sha(disk))
+	}
+
+	// A word already listed changes nothing.
+	if got := decode[wordsBody](t, add("saccadic")); !reflect.DeepEqual(got.Words, want) {
+		t.Errorf("a listed word answered %q", got.Words)
+	}
+	if again, _ := os.ReadFile(filepath.Join(root, ".revisions.toml")); !bytes.Equal(again, disk) {
+		t.Errorf("a listed word changed the file to %q", again)
+	}
+}
+
+// Scenario: Add keeps the file, the server's half.
+func TestAddWordKeepsTheConfig(t *testing.T) {
+	s := newTestServer(t)
+	root := fixtureRepo(t, s, map[string]string{".revisions.toml": "entry = \"supplement.tex\"\r\nwords = [\r\n  \"alpha\",\r\n  \"gamma\",\r\n]\r\n"})
+	decode[wordsBody](t, api(t, s, "POST", R+"/words", map[string]string{"word": "beta"}))
+	if got := gitIn(t, root, "diff", "--numstat"); got != "1\t0\t.revisions.toml" {
+		t.Errorf("diff --numstat = %q, want one line added", got)
+	}
+	if got, _ := os.ReadFile(filepath.Join(root, ".revisions.toml")); string(got) != "entry = \"supplement.tex\"\r\nwords = [\r\n  \"alpha\",\r\n  \"beta\",\r\n  \"gamma\",\r\n]\r\n" {
+		t.Errorf(".revisions.toml holds %q", got)
+	}
+	if p := decode[projectBody](t, api(t, s, "GET", R+"/project", nil)); p.Entry != "supplement.tex" || !p.EntryFromConfig {
+		t.Errorf("after the add the project is %+v", p)
+	}
+}
+
+func TestAddWordErrors(t *testing.T) {
+	s := newTestServer(t)
+	add := func(word string) *httptest.ResponseRecorder {
+		return api(t, s, "POST", R+"/words", map[string]string{"word": word})
+	}
+	wantError(t, add("saccadic"), 404, "not_found")
+	root := fixtureRepo(t, s, nil)
+	config := filepath.Join(root, ".revisions.toml")
+
+	for _, word := range []string{"", "two words", `say"`, `back\slash`, "bell\x07", strings.Repeat("x", 101)} {
+		wantError(t, add(word), 400, "bad_word")
+	}
+	wantError(t, api(t, s, "POST", R+"/words", map[string]string{}), 400, "bad_word")
+	wantError(t, api(t, s, "POST", R+"/words", `{"word":`), 400, "bad_json")
+	if _, err := os.Stat(config); err == nil {
+		t.Error("a refused word created .revisions.toml")
+	}
+
+	for disk, code := range map[string]string{"words = 'saccadic'\n": "bad_config", "entry = \"caf\xe9.tex\"\n": "not_utf8"} {
+		writeFiles(t, root, map[string]string{".revisions.toml": disk})
+		wantError(t, add("saccadic"), 422, code)
+		if got, _ := os.ReadFile(config); string(got) != disk {
+			t.Errorf("%s: the file was changed to %q", code, got)
+		}
+	}
+
+	os.Remove(config)
+	if err := os.Symlink("main.tex", config); err != nil {
+		t.Skipf("cannot create symbolic links here: %v", err)
+	}
+	before, _ := os.ReadFile(filepath.Join(root, "main.tex"))
+	wantError(t, add("saccadic"), 400, "bad_path")
+	if got, _ := os.ReadFile(filepath.Join(root, "main.tex")); !bytes.Equal(got, before) {
+		t.Error("the link's target was changed")
+	}
+
+	// A snapshot is never changed, and the request hardening of every other
+	// change applies.
+	os.Remove(config)
+	gitIn(t, root, "checkout", "-q", "--detach")
+	wantError(t, add("saccadic"), 409, "detached")
+	gitIn(t, root, "checkout", "-q", "main")
+	token := pageToken(t, s)
+	wantError(t, do(s, "POST", R+"/words", "X-Revisions-Token", token), 403, "bad_origin")
+	wantError(t, do(s, "POST", R+"/words", "Origin", "http://evil.example", "X-Revisions-Token", token), 403, "bad_origin")
+	wantError(t, do(s, "POST", R+"/words", "Origin", testOrigin), 403, "bad_token")
+	wantError(t, api(t, s, "POST", R+"/words", `{"word":"`+strings.Repeat("x", 9<<20)+`"}`), 413, "too_large")
+	if _, err := os.Lstat(config); err == nil {
+		t.Error("a refused request created .revisions.toml")
+	}
+}

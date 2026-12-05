@@ -19,7 +19,7 @@ type filesDeps struct {
 	refreshed sync.Map // RepoID -> true once Git's index was refreshed
 }
 
-// registerFiles registers R/project, R/entry, R/state, and R/file.
+// registerFiles registers R/project, R/entry, R/state, R/file, and R/words.
 func (s *Server) registerFiles(mux *http.ServeMux) {
 	const R = "/api/repos/{host}/{owner}/{name}"
 	mux.HandleFunc("GET "+R+"/project", s.getProject)
@@ -27,6 +27,7 @@ func (s *Server) registerFiles(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+R+"/state", s.getState)
 	mux.HandleFunc("GET "+R+"/file", s.getFile)
 	mux.HandleFunc("PUT "+R+"/file", s.putFile)
+	mux.HandleFunc("POST "+R+"/words", s.postWords)
 }
 
 // writeWorkspaceError answers a failure from internal/workspace.
@@ -43,6 +44,10 @@ func writeWorkspaceError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusUnprocessableEntity, "not_utf8", "The file is not UTF-8 text, so it is read-only.")
 	case errors.Is(err, workspace.ErrBadEntry):
 		writeError(w, http.StatusBadRequest, "bad_entry", "That file is not a LaTeX document that can be built.")
+	case errors.Is(err, workspace.ErrBadWord):
+		writeError(w, http.StatusBadRequest, "bad_word", "Only a single word can be added to the dictionary.")
+	case errors.Is(err, workspace.ErrBadConfig):
+		writeError(w, http.StatusUnprocessableEntity, "bad_config", "The words setting in .revisions.toml is not a list of words, so it cannot be changed here. Fix it in the file.")
 	case errors.Is(err, workspace.ErrGitMissing):
 		writeError(w, http.StatusFailedDependency, "git_missing", "Git is not installed.")
 	default:
@@ -167,10 +172,7 @@ func (s *Server) putFile(w http.ResponseWriter, r *http.Request) {
 	// wholly before or after (see gitDeps.worktree).
 	s.git.worktree.RLock()
 	defer s.git.worktree.RUnlock()
-	// A snapshot shows an earlier version and is never changed. Without Git
-	// there is no snapshot to protect, so the save goes on.
-	if g, err := workspace.GitStatus(root); err == nil && g.Branch == nil && g.Head != "" {
-		writeError(w, http.StatusConflict, "detached", "This is an earlier version of the manuscript, so it cannot be changed. Go back to your branch, or start a branch from this version, to edit.")
+	if refuseSnapshot(w, root) {
 		return
 	}
 	hash, written, err := workspace.Save(root, r.URL.Query().Get("path"), body.BaseHash, body.Text)
@@ -179,4 +181,40 @@ func (s *Server) putFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"hash": hash, "written": written})
+}
+
+// refuseSnapshot answers 409 detached and reports true when the clone shows a
+// snapshot: an earlier version, which is never changed. Without Git there is
+// no snapshot to protect, so the change goes on. Call it holding
+// s.git.worktree for reading.
+func refuseSnapshot(w http.ResponseWriter, root string) bool {
+	if g, err := workspace.GitStatus(root); err == nil && g.Branch == nil && g.Head != "" {
+		writeError(w, http.StatusConflict, "detached", "This is an earlier version of the manuscript, so it cannot be changed. Go back to your branch, or start a branch from this version, to edit.")
+		return true
+	}
+	return false
+}
+
+// postWords adds a word to the spell checker's words list in .revisions.toml.
+func (s *Server) postWords(w http.ResponseWriter, r *http.Request) {
+	_, root, ok := s.repo(w, r)
+	if !ok {
+		return
+	}
+	var body struct{ Word string }
+	if !readJSON(w, r, &body) {
+		return
+	}
+	// Like a save, the write waits while Git changes the working copy or HEAD.
+	s.git.worktree.RLock()
+	defer s.git.worktree.RUnlock()
+	if refuseSnapshot(w, root) {
+		return
+	}
+	words, err := workspace.AddWord(root, body.Word)
+	if err != nil {
+		writeWorkspaceError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"words": words})
 }

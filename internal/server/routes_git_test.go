@@ -1147,6 +1147,32 @@ func TestSaveDuringViewThisVersion(t *testing.T) {
 	}
 }
 
+// Adding a word to the dictionary waits, like a save, while a Git operation
+// changes the clone, so it lands wholly before or after it.
+func TestAddWordDuringViewThisVersion(t *testing.T) {
+	h := newOpened(t)
+	earlier := h.head(t)
+	write(t, h.clone, "later-notes.txt", "later\n")
+	gitIn(t, h.clone, "add", "later-notes.txt")
+	gitIn(t, h.clone, "commit", "--quiet", "-m", "Later notes")
+
+	entered := slowGit(t, "switch")
+	view := h.background(t, "POST", testRepo+"/git/checkout", map[string]string{"commit": earlier})
+	waitForFile(t, entered)
+	added := h.call(t, "POST", testRepo+"/words", map[string]string{"word": "saccadic"})
+	viewed := <-view
+
+	if added.Code == 200 {
+		// The new .revisions.toml is an uncommitted change.
+		wantError(t, viewed, 409, "dirty")
+		return
+	}
+	wantError(t, added, 409, "detached")
+	if st := ok[statusBody](t, viewed); st.Branch != nil || st.Head != earlier || len(st.Files) != 0 {
+		t.Fatalf("the snapshot: %+v", st)
+	}
+}
+
 // Scenario: Save during a slow fetch.
 func TestSaveDuringASlowFetch(t *testing.T) {
 	h := newOpened(t)
