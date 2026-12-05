@@ -2732,3 +2732,30 @@ pre.command {
 	border-radius: 999px;
 	box-shadow: var(--shadow);
 }
+
+.editor .cm-tooltip.spelling-menu {
+	display: flex;
+	flex-direction: column;
+	min-width: 11rem;
+	padding: 0.3rem;
+	background: var(--surface);
+	border: 1px solid var(--border);
+	border-radius: 8px;
+	box-shadow: var(--shadow);
+	font-size: 0.9rem;
+}
+
+.editor .spelling-menu > button {
+	text-align: left;
+}
+
+.editor .spelling-menu > .muted {
+	padding: 0.35rem 0.8rem;
+}
+
+.editor .spelling-menu > hr {
+	width: 100%;
+	margin: 0.3rem 0;
+	border: none;
+	border-top: 1px solid var(--border);
+}

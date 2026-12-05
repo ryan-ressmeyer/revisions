@@ -179,6 +179,28 @@ export async function openPaper(page: Page, home = "/") {
 	});
 }
 
+/** Answers the one-time author dialog with the suggested values. */
+export async function confirmAuthor(page: Page) {
+	const dialog = page.getByRole("dialog", { name: "Who are you?" });
+	await expect(dialog.getByLabel("Author ID")).toHaveValue("GH");
+	await expect(dialog.getByLabel("Your name")).toHaveValue("Gale Harper");
+	await dialog.getByRole("button", { name: "Save" }).click();
+	await expect(dialog).toBeHidden();
+}
+
+/** The dialog that asks before Revisions adds its lines to main.tex. */
+export const preambleDialog = (page: Page) =>
+	page.getByRole("dialog", { name: "Add lines to the preamble of main.tex?" });
+
+/** Approves the lines Revisions adds to main.tex before the first markup. */
+export async function approvePreamble(page: Page) {
+	const dialog = preambleDialog(page);
+	await dialog
+		.getByRole("button", { name: "Add the lines and continue" })
+		.click();
+	await expect(dialog).toBeHidden();
+}
+
 /** Opens `path` from the file tree, expanding the folders on the way. */
 export async function openFromTree(page: Page, path: string) {
 	const tree = page.getByRole("tree", { name: "Files" });

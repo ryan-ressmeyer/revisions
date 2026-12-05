@@ -20,6 +20,8 @@ export interface Project {
 	entryCandidates: string[];
 	entryFromConfig: boolean;
 	engine: string;
+	/** The `words` list of `.revisions.toml`, in file order. */
+	words: string[];
 	files: ProjectFile[];
 }
 
@@ -30,6 +32,18 @@ export function getProject(id: RepoId): Promise<Project> {
 /** Error: 400 `bad_entry`. */
 export function putEntry(id: RepoId, path: string): Promise<Project> {
 	return json("PUT", `${R(id)}/entry`, { path });
+}
+
+/**
+ * Adds a word to the `words` list of `.revisions.toml`, creating the file
+ * if need be, and answers the list. Errors: 400 `bad_word`, 400 `bad_path`,
+ * 409 `detached`, 422 `not_utf8`, 422 `bad_config`.
+ */
+export function postWords(
+	id: RepoId,
+	word: string,
+): Promise<{ words: string[] }> {
+	return json("POST", `${R(id)}/words`, { word });
 }
 
 export type BuildState =

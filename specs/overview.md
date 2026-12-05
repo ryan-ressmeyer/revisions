@@ -329,8 +329,8 @@ A small button at the bottom right of the editor SHALL show how many misspelling
 
 #### Scenario: Add to dictionary
 
-- WHEN the user adds "saccadic" to the dictionary in a repository without `.revisions.toml`
-- THEN `.revisions.toml` holds a `words` list with "saccadic", the word is no longer underlined, and `.revisions.toml` shows as an uncommitted change
+- WHEN the user adds "eyetracker" to the dictionary in a repository without `.revisions.toml`
+- THEN `.revisions.toml` holds a `words` list with "eyetracker", the word is no longer underlined, and `.revisions.toml` shows as an uncommitted change
 
 #### Scenario: Add keeps the file
 

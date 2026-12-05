@@ -71,6 +71,13 @@ function coauthor(fake: Fake) {
 			git(dir, "push", "--quiet", "origin", "HEAD");
 			return git(dir, "rev-parse", "HEAD");
 		},
+		/** Writes `text` as the whole of `path`, commits, and pushes. */
+		put(subject: string, path: string, text: string) {
+			writeFileSync(join(dir, path), text);
+			git(dir, "add", path);
+			git(dir, "commit", "--quiet", "-m", subject);
+			git(dir, "push", "--quiet", "origin", "HEAD");
+		},
 		remove: () => rmSync(dir, { recursive: true, force: true }),
 	};
 }
@@ -660,6 +667,54 @@ test("Get latest: a fast-forward brings the co-author's text into the editor", a
 	await expect(p.getByRole("status")).toContainText("up to date");
 	expect(git(server.paper, "rev-parse", "HEAD")).toBe(theirs);
 	expect(await editorText(page)).toContain("\\title{Their New Title}");
+});
+
+test("A co-author's words: Get latest brings a .revisions.toml whose words list holds a word underlined on screen, and the word is no longer underlined, without a reload", async ({
+	page,
+	github,
+	server,
+}) => {
+	await open(page);
+	const other = coauthor(github);
+	other.push(
+		"Mention the eyetracker",
+		"The eyes are never still.",
+		"The eyes are never still. The eyetracker saw it.",
+	);
+	other.put(
+		"Add a word",
+		".revisions.toml",
+		'words = [\n  "anticorrelated",\n]\n',
+	);
+	const p = await openPanel(page);
+	await p.getByRole("button", { name: "Get latest" }).click();
+	await expect(p.getByRole("status")).toContainText("up to date");
+	const word = editor(page)
+		.locator('[aria-invalid="spelling"]')
+		.filter({ hasText: "eyetracker" });
+	await expect(word).toBeVisible();
+	await page.evaluate(() => {
+		(window as { kept?: boolean }).kept = true;
+	});
+
+	other.put(
+		"Accept eyetracker",
+		".revisions.toml",
+		'words = [\n  "anticorrelated",\n  "eyetracker",\n]\n',
+	);
+	other.remove();
+	await p.getByRole("button", { name: "Get latest" }).click();
+	await expect(word).toHaveCount(0);
+
+	// An edit on disk, which only the file's hash in R/state reports.
+	writeFileSync(
+		join(server.paper, ".revisions.toml"),
+		'words = [\n  "anticorrelated",\n]\n',
+	);
+	await expect(word).toBeVisible();
+	expect(await page.evaluate(() => (window as { kept?: boolean }).kept)).toBe(
+		true,
+	);
 });
 
 /** Commits a title change here and a different one on GitHub, then pulls. */

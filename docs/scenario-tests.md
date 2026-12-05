@@ -96,16 +96,16 @@ Every Scenario in `specs/overview.md` and then `specs/git-workflow.md`, grouped 
 | Misspelled word | `web/e2e/spelling.spec.ts: "Misspelled word: teh is underlined in the inline view, and the raw source view shows it without an underline"` |
 | LaTeX is not prose | `web/e2e/spelling.spec.ts: "LaTeX is not prose: among a citation, math, a reference, a length and a comment, only teh in a footnote is underlined"` |
 | Word being typed | `web/e2e/spelling.spec.ts: "Word being typed: recieve is not underlined until the cursor leaves it"` |
-| Tracked correction | pending |
-| Add to dictionary | pending |
-| Add keeps the file | pending |
-| A co-author's words | pending |
-| Ignore a word | pending |
+| Tracked correction | `web/e2e/spelling.spec.ts: "Tracked correction: with tracking on, choosing the from the menu of teh records \\replaced, and a right-click elsewhere keeps the browser's menu"` |
+| Add to dictionary | `internal/server/routes_files_test.go: TestAddWordCreatesTheConfigAndReadsBack`; `web/e2e/spelling.spec.ts: "Add to dictionary: eyetracker goes into a new .revisions.toml, is no longer underlined, and shows as an uncommitted change"` |
+| Add keeps the file | `internal/workspace/save_test.go: TestAddWordWritesExactBytes`; `internal/server/routes_files_test.go: TestAddWordKeepsTheConfig`; `web/e2e/spelling.spec.ts: "Add keeps the file: the word's line goes between the two listed words, and every other byte stays"` |
+| A co-author's words | `web/e2e/git.spec.ts: "A co-author's words: Get latest brings a .revisions.toml whose words list holds a word underlined on screen, and the word is no longer underlined, without a reload"` |
+| Ignore a word | `web/e2e/spelling.spec.ts: "Ignore a word: neither teh is underlined, .revisions.toml is unchanged, and after a reload both are underlined again"` |
 | Names from the bibliography | `web/e2e/spelling.spec.ts: "Names from the bibliography: Hubel and Wiesel in an author field are not underlined in prose"` |
 | Next misspelling | pending |
 | Hide underlines | pending |
 | Next shows hidden underlines | pending |
-| Spelling on a snapshot | pending |
+| Spelling on a snapshot | `web/e2e/spelling.spec.ts: "Spelling on a snapshot: right-clicking an underlined word of an earlier commit offers only Ignore"` |
 
 ## Colour scheme
 

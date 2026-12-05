@@ -39,6 +39,7 @@ import {
 	getState,
 	type Project,
 	type ProjectFile,
+	postWords,
 	putEntry,
 	putFile,
 	type RepoState,
@@ -238,6 +239,32 @@ export function ProjectView({
 		};
 	}, [id, snapshotHead]);
 
+	// The words list, read by the spell checker when it rechecks.
+	const listed = useRef<readonly string[]>([]);
+	listed.current = project?.words ?? [];
+	const projectWords = useCallback(() => listed.current, []);
+	const wordsKey = project?.words.join("\n");
+	useEffect(() => {
+		if (wordsKey !== undefined)
+			view.current?.dispatch({ effects: refreshRich.of(null) });
+	}, [wordsKey]);
+	const addWord = useCallback(
+		async (word: string) => {
+			try {
+				const added = await postWords(id, word);
+				// Before the spell checker rechecks, so the word stays correct.
+				listed.current = added.words;
+				setProject((p) => p && { ...p, words: added.words });
+			} catch (error) {
+				setNotice(
+					`"${word}" was not added to the dictionary. ${explain(error)}`,
+				);
+				throw error;
+			}
+		},
+		[id],
+	);
+
 	const isTex = file?.path.endsWith(".tex") ?? false;
 	const rich = mode === "rich" && isTex;
 	const openCommentRef = useRef(() => {});
@@ -256,7 +283,12 @@ export function ProjectView({
 							enlarge: setZoomed,
 							markup,
 						}),
-						spelling({ sources: sourceFiles }),
+						spelling({
+							words: projectWords,
+							sources: sourceFiles,
+							snapshot: !!snapshotHead,
+							add: addWord,
+						}),
 					]
 				: [],
 			editFilter(rich, markup, isTex ? tracking : null, () =>
@@ -289,6 +321,9 @@ export function ProjectView({
 		sourceFiles,
 		repoPaths,
 		store,
+		projectWords,
+		snapshotHead,
+		addWord,
 	]);
 	useEffect(() => {
 		if (sourcesVersion > 0)
@@ -550,14 +585,22 @@ export function ProjectView({
 		);
 	}, [id, openFile]);
 	const tree = useRef("");
+	// The hash of .revisions.toml, whose words list the project carries.
+	const config = useRef<string | undefined>("");
 
 	// The disk check: every 2 s and when the window gains focus.
 	const poll = useCallback(async () => {
 		try {
 			const state = await getState(id);
 			setRepoState(state);
-			if (tree.current && state.tree !== tree.current) reloadProject();
+			const toml = state.hashes[".revisions.toml"];
+			if (
+				tree.current &&
+				(state.tree !== tree.current || toml !== config.current)
+			)
+				reloadProject();
 			tree.current = state.tree;
+			config.current = toml;
 			const f = fileRef.current;
 			const hash = f && state.hashes[f.path];
 			if (f && hash) f.sync.diskChanged(hash);

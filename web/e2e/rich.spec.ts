@@ -2,12 +2,15 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Page } from "@playwright/test";
 import {
+	approvePreamble,
+	confirmAuthor,
 	expect,
 	inlineNotes,
 	layoutBlock,
 	onePagePdf,
 	openFromTree,
 	openPaper,
+	preambleDialog,
 	type Server,
 	showSource,
 	test,
@@ -53,28 +56,6 @@ async function copyAll(page: Page): Promise<string> {
 async function seed(page: Page, server: Server, text: string, shows: string) {
 	writeFileSync(join(server.paper, "main.tex"), text);
 	await expect(editor(page).getByText(shows).first()).toBeVisible();
-}
-
-/** Answers the one-time author dialog with the suggested values. */
-async function confirmAuthor(page: Page) {
-	const dialog = page.getByRole("dialog", { name: "Who are you?" });
-	await expect(dialog.getByLabel("Author ID")).toHaveValue("GH");
-	await expect(dialog.getByLabel("Your name")).toHaveValue("Gale Harper");
-	await dialog.getByRole("button", { name: "Save" }).click();
-	await expect(dialog).toBeHidden();
-}
-
-/** The dialog that asks before Revisions adds its lines to main.tex. */
-const preambleDialog = (page: Page) =>
-	page.getByRole("dialog", { name: "Add lines to the preamble of main.tex?" });
-
-/** Approves the lines Revisions adds to main.tex before the first markup. */
-async function approvePreamble(page: Page) {
-	const dialog = preambleDialog(page);
-	await dialog
-		.getByRole("button", { name: "Add the lines and continue" })
-		.click();
-	await expect(dialog).toBeHidden();
 }
 
 test.describe("rendering", () => {
