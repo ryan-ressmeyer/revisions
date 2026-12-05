@@ -12,11 +12,12 @@ export interface SpellingWord extends Range {
 	base?: string;
 }
 
-// A run of letters and digits joined by single apostrophes. U+00AD stands in
+// A run of letters and decimal digits joined by single apostrophes; a
+// superscript such as ² ends the word. U+00AD stands in
 // for each character of a `\-`. A regular expression is used rather than
 // `Intl.Segmenter`, which gives the same English words about 9 times slower.
 const wordPattern =
-	/[\p{L}\p{M}\p{N}\u00ad]+(?:['’][\p{L}\p{M}\p{N}\u00ad]+)*/gu;
+	/[\p{L}\p{M}\p{Nd}\u00ad]+(?:['’][\p{L}\p{M}\p{Nd}\u00ad]+)*/gu;
 const possessive = /^(.+)['’][sS]$/;
 
 /**

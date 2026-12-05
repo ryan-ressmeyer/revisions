@@ -56,6 +56,17 @@ test("quotes, numbers and punctuation are not words; words with digits are", () 
 	]);
 });
 
+test("a superscript is not part of a word", () => {
+	expect(wordsOf("An area of 2 arcmin² or 3 m²").map((w) => w.text)).toEqual([
+		"An",
+		"area",
+		"of",
+		"arcmin",
+		"or",
+		"m",
+	]);
+});
+
 test("the 's after a citation belongs to the citation, not a word", () => {
 	expect(wordsOf("\\citet{hubel1962}'s model").map((w) => w.text)).toEqual([
 		"model",
