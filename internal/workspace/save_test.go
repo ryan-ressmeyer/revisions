@@ -9,6 +9,8 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
+	"strings"
 	"sync"
 	"testing"
 )
@@ -254,5 +256,185 @@ func TestConcurrentSavesFromOneBaseLetOneWin(t *testing.T) {
 	}
 	if won != 1 {
 		t.Errorf("%d saves succeeded, want exactly 1", won)
+	}
+}
+
+// Each case adds word to a .revisions.toml holding disk and names the exact
+// bytes the file must hold afterwards. See "The words list" in
+// specs/architecture.md.
+var addWordCases = []struct{ name, disk, word, want string }{
+	{"between two words, keeping the entry", "entry = \"main.tex\"\nwords = [\n  \"alpha\",\n  \"gamma\",\n]\n", "beta",
+		"entry = \"main.tex\"\nwords = [\n  \"alpha\",\n  \"beta\",\n  \"gamma\",\n]\n"},
+	{"first", "words = [\n  \"alpha\",\n]\n", "Aardvark", "words = [\n  \"Aardvark\",\n  \"alpha\",\n]\n"},
+	{"last", "words = [\n  \"alpha\",\n]\n", "zeta", "words = [\n  \"alpha\",\n  \"zeta\",\n]\n"},
+	{"lower-case form first", "words = [\n  \"Zebra\",\n]\n", "apple", "words = [\n  \"apple\",\n  \"Zebra\",\n]\n"},
+	{"case tie: capital before lower case", "words = [\n  \"apple\",\n  \"cherry\",\n]\n", "Apple", "words = [\n  \"Apple\",\n  \"apple\",\n  \"cherry\",\n]\n"},
+	{"case tie: lower case after capital", "words = [\n  \"Banana\",\n  \"cherry\",\n]\n", "banana", "words = [\n  \"Banana\",\n  \"banana\",\n  \"cherry\",\n]\n"},
+	{"unsorted list: before the first word that sorts after", "words = [\n  \"delta\",\n  \"alpha\",\n]\n", "beta", "words = [\n  \"beta\",\n  \"delta\",\n  \"alpha\",\n]\n"},
+	{"comments and a missing trailing comma kept, word goes last",
+		"words = [ # mine\n  \"alpha\", # first\n  # gone: \"beta\",\n  'gamma' # last\n  # end\n]\n", "zulu",
+		"words = [ # mine\n  \"alpha\", # first\n  # gone: \"beta\",\n  'gamma', # last\n  \"zulu\",\n  # end\n]\n"},
+	{"comments and a missing trailing comma kept, word goes before",
+		"words = [ # mine\n  \"alpha\", # first\n  # gone: \"beta\",\n  'gamma' # last\n]\n", "beta",
+		"words = [ # mine\n  \"alpha\", # first\n  # gone: \"beta\",\n  \"beta\",\n  'gamma' # last\n]\n"},
+	{"inline array rewritten one word per line, from key to bracket",
+		"entry = 'main.tex'\n  words = [\"b\", 'a', \"caf\\u00e9\"] # inline\n[other]\nx = 1\n", "c",
+		"entry = 'main.tex'\n  words = [\n  \"b\",\n  'a',\n  \"c\",\n  \"caf\\u00e9\",\n] # inline\n[other]\nx = 1\n"},
+	{"two words on one line rewritten", "words = [\n  \"a\", \"c\", # two\n]\n", "b", "words = [\n  \"a\",\n  \"b\",\n  \"c\",\n]\n"},
+	{"comma on its own line rewritten", "words = [\n  \"a\"\n  , \"c\"\n]\n", "b", "words = [\n  \"a\",\n  \"b\",\n  \"c\",\n]\n"},
+	{"closing bracket after a word rewritten", "words = [\n  \"a\" ]\n", "b", "words = [\n  \"a\",\n  \"b\",\n]\n"},
+	{"empty inline array", "words = []\n", "w", "words = [\n  \"w\",\n]\n"},
+	{"empty array written one word per line", "words = [\n]\n", "w", "words = [\n  \"w\",\n]\n"},
+	{"CRLF file", "entry = \"main.tex\"\r\nwords = [\r\n  \"alpha\",\r\n]\r\n", "beta", "entry = \"main.tex\"\r\nwords = [\r\n  \"alpha\",\r\n  \"beta\",\r\n]\r\n"},
+	{"CRLF inline array", "words = [\"a\"]\r\n", "b", "words = [\r\n  \"a\",\r\n  \"b\",\r\n]\r\n"},
+	{"no words: before the first table header", "entry = \"main.tex\"\n\n[other]\nwords = [\"x\"]\n", "w",
+		"entry = \"main.tex\"\n\nwords = [\n  \"w\",\n]\n[other]\nwords = [\"x\"]\n"},
+	{"no words: at the end", "entry = \"main.tex\"\n", "w", "entry = \"main.tex\"\nwords = [\n  \"w\",\n]\n"},
+	{"no words: after a line break when the last line has none", "entry = \"main.tex\"", "w", "entry = \"main.tex\"\nwords = [\n  \"w\",\n]\n"},
+	{"no words: CRLF majority", "# settings\r\nentry = \"main.tex\"", "w", "# settings\r\nentry = \"main.tex\"\r\nwords = [\r\n  \"w\",\r\n]\r\n"},
+	{"no words: a header first", "[other]\n", "w", "words = [\n  \"w\",\n]\n[other]\n"},
+	{"empty file", "", "w", "words = [\n  \"w\",\n]\n"},
+	{"BOM kept", bom + "words = [\n  \"a\",\n]\n", "b", bom + "words = [\n  \"a\",\n  \"b\",\n]\n"},
+}
+
+func TestAddWordWritesExactBytes(t *testing.T) {
+	for _, c := range addWordCases {
+		t.Run(c.name, func(t *testing.T) {
+			root := t.TempDir()
+			path := filepath.Join(root, ".revisions.toml")
+			if err := os.WriteFile(path, []byte(c.disk), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			words, err := AddWord(root, c.word)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got, _ := os.ReadFile(path); string(got) != c.want {
+				t.Fatalf("file holds\n%q, want\n%q", got, c.want)
+			}
+			// The answer is the list as the file now spells it.
+			if a := parseConfig(c.want).words; a == nil || !slices.Equal(words, a.words) || !slices.Contains(words, c.word) {
+				t.Errorf("answered %q", words)
+			}
+		})
+	}
+}
+
+// Scenario: Add to dictionary (the file is created), and a write keeps the
+// mode of a file that exists.
+func TestAddWordCreatesTheFileOrKeepsItsMode(t *testing.T) {
+	root := t.TempDir()
+	words, err := AddWord(root, "saccadic")
+	if err != nil || !slices.Equal(words, []string{"saccadic"}) {
+		t.Fatalf("words=%q err=%v", words, err)
+	}
+	path := filepath.Join(root, ".revisions.toml")
+	if got, _ := os.ReadFile(path); string(got) != "words = [\n  \"saccadic\",\n]\n" {
+		t.Fatalf("created file holds %q", got)
+	}
+	info, _ := os.Stat(path)
+	if runtime.GOOS != "windows" && info.Mode().Perm() != 0o644 {
+		t.Errorf("created with mode %v, want 0644", info.Mode().Perm())
+	}
+
+	os.Chmod(path, 0o600)
+	if _, err := AddWord(root, "foveal"); err != nil {
+		t.Fatal(err)
+	}
+	info, _ = os.Stat(path)
+	if runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
+		t.Errorf("mode is %v after a write, want 0600", info.Mode().Perm())
+	}
+	if entries, _ := os.ReadDir(root); len(entries) != 1 {
+		t.Errorf("directory holds %d entries, want only the file", len(entries))
+	}
+}
+
+// A word already listed changes nothing, even in an array that a new word
+// would rewrite.
+func TestAddWordAlreadyListedDoesNotWrite(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, ".revisions.toml")
+	disk := "words = ['V1', \"saccadic\"]\n"
+	os.WriteFile(path, []byte(disk), 0o644)
+	before, _ := os.Stat(path)
+
+	words, err := AddWord(root, "saccadic")
+	if err != nil || !slices.Equal(words, []string{"V1", "saccadic"}) {
+		t.Fatalf("words=%q err=%v", words, err)
+	}
+	after, _ := os.Stat(path)
+	if got, _ := os.ReadFile(path); string(got) != disk || !os.SameFile(before, after) || !after.ModTime().Equal(before.ModTime()) {
+		t.Errorf("the file was rewritten: %q", got)
+	}
+}
+
+func TestAddWordRefuses(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, ".revisions.toml")
+	for _, word := range []string{"", strings.Repeat("é", 101), "two words", "tab\there", "line\nbreak", "nb sp", `say"`, `back\slash`, "bell\x07", "del\x7f", "c1\u0085"} {
+		if _, err := AddWord(root, word); !errors.Is(err, ErrBadWord) {
+			t.Errorf("%q: %v, want ErrBadWord", word, err)
+		}
+	}
+	if _, err := os.Stat(path); err == nil {
+		t.Error("a refused word created the file")
+	}
+	if _, err := AddWord(root, strings.Repeat("é", 100)); err != nil {
+		t.Errorf("a word of 100 characters: %v", err)
+	}
+
+	for disk, want := range map[string]error{
+		"words = \"saccadic\"\n":    ErrBadConfig,
+		"words = [1]\n":             ErrBadConfig,
+		"words = [\"a\"\n":          ErrBadConfig,
+		"entry = \"caf\xe9.tex\"\n": ErrNotUTF8,
+	} {
+		os.WriteFile(path, []byte(disk), 0o644)
+		if _, err := AddWord(root, "saccadic"); !errors.Is(err, want) {
+			t.Errorf("%q: %v, want %v", disk, err, want)
+		}
+		if got, _ := os.ReadFile(path); string(got) != disk {
+			t.Errorf("%q: the file was changed to %q", disk, got)
+		}
+	}
+
+	// A link or a directory in its place is refused, and the link's target
+	// keeps its bytes.
+	os.Remove(path)
+	target := filepath.Join(t.TempDir(), "target.toml")
+	os.WriteFile(target, []byte("entry = \"main.tex\"\n"), 0o644)
+	symlink(t, target, path)
+	if _, err := AddWord(root, "saccadic"); !errors.Is(err, ErrBadPath) {
+		t.Errorf("a symbolic link: %v, want ErrBadPath", err)
+	}
+	if got, _ := os.ReadFile(target); string(got) != "entry = \"main.tex\"\n" {
+		t.Errorf("the link's target was changed to %q", got)
+	}
+	os.Remove(path)
+	os.Mkdir(path, 0o755)
+	if _, err := AddWord(root, "saccadic"); !errors.Is(err, ErrBadPath) {
+		t.Errorf("a directory: %v, want ErrBadPath", err)
+	}
+}
+
+// Words added at once all land: each write holds the file's lock.
+func TestConcurrentAddWordsAllLand(t *testing.T) {
+	root := t.TempDir()
+	var wg sync.WaitGroup
+	want := []string{}
+	for i := range 16 {
+		word := fmt.Sprintf("word%02d", i)
+		want = append(want, word)
+		wg.Go(func() {
+			if _, err := AddWord(root, word); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	wg.Wait()
+	data, _ := os.ReadFile(filepath.Join(root, ".revisions.toml"))
+	if a := parseConfig(string(data)).words; a == nil || !slices.Equal(a.words, want) {
+		t.Errorf("file holds %q", data)
 	}
 }

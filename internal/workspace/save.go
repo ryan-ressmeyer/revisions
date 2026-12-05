@@ -2,15 +2,18 @@ package workspace
 
 import (
 	"bytes"
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -258,4 +261,102 @@ func WriteFileAtomic(path string, data []byte, mode os.FileMode) error {
 		os.Remove(tmp.Name())
 	}
 	return err
+}
+
+// ErrBadWord reports a word that cannot go into the words list.
+var ErrBadWord = errors.New("not a word for the words list")
+
+// ErrBadConfig reports a .revisions.toml whose words key is not an array of
+// strings at the top level.
+var ErrBadConfig = errors.New("words in .revisions.toml is not a list of words")
+
+// AddWord adds word to the words list of the .revisions.toml at root,
+// creating the file when it is absent, and returns the list afterwards. See
+// "The words list" in specs/architecture.md.
+func AddWord(root, word string) ([]string, error) {
+	if word == "" || utf8.RuneCountInString(word) > 100 || strings.ContainsFunc(word, func(r rune) bool {
+		return unicode.IsSpace(r) || unicode.IsControl(r) || r == '"' || r == '\\'
+	}) {
+		return nil, ErrBadWord
+	}
+	const name = ".revisions.toml"
+	// The lock a save of the file takes. Resolve under it, as Save does.
+	lock, _ := saveLocks.LoadOrStore(filepath.Join(root, name), new(sync.Mutex))
+	lock.(*sync.Mutex).Lock()
+	defer lock.(*sync.Mutex).Unlock()
+
+	path, err := Resolve(root, name)
+	var disk []byte
+	mode := os.FileMode(0o644)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		path = filepath.Join(root, name) // the only request that creates a file
+	case err != nil:
+		return nil, err
+	default:
+		info, err := os.Lstat(path)
+		if err != nil {
+			return nil, err
+		}
+		if disk, err = os.ReadFile(path); err != nil {
+			return nil, err
+		}
+		mode = info.Mode().Perm()
+	}
+	if !utf8.Valid(disk) {
+		return nil, ErrNotUTF8
+	}
+	c := parseConfig(string(disk))
+	switch {
+	case c.bad:
+		return nil, ErrBadConfig
+	case c.words != nil && slices.Contains(c.words.words, word):
+		return c.words.words, nil
+	}
+	text := addWord(string(disk), word, c)
+	if err := WriteFileAtomic(path, []byte(text), mode); err != nil {
+		return nil, err
+	}
+	return parseConfig(text).words.words, nil
+}
+
+// addWord returns text, read as c, with word added to its words list and
+// every other byte kept.
+func addWord(text, word string, c config) string {
+	eol := majorityLineEnding([]byte(text))
+	line := `  "` + word + `",` + eol
+	a := c.words
+	if a == nil {
+		block := "words = [" + eol + line + "]" + eol
+		if c.header >= 0 {
+			return text[:c.header] + block + text[c.header:]
+		}
+		if text != "" && !strings.HasSuffix(text, "\n") && !strings.HasSuffix(text, "\r") {
+			text += eol
+		}
+		return text + block
+	}
+	// The first listed word that sorts after the new one: by lower-case form,
+	// then by code point.
+	k := slices.IndexFunc(a.words, func(w string) bool {
+		return cmp.Or(strings.Compare(strings.ToLower(w), strings.ToLower(word)), strings.Compare(w, word)) > 0
+	})
+	if !a.perLine {
+		if k < 0 {
+			k = len(a.tokens)
+		}
+		var b strings.Builder
+		b.WriteString("words = [" + eol)
+		for _, token := range slices.Insert(slices.Clone(a.tokens), k, `"`+word+`"`) {
+			b.WriteString("  " + token + "," + eol)
+		}
+		return text[:a.key] + b.String() + "]" + text[a.end:]
+	}
+	switch {
+	case k >= 0:
+		return text[:a.lines[k]] + line + text[a.lines[k]:]
+	case a.comma >= 0: // the last word needs a comma before another can follow
+		return text[:a.comma] + "," + text[a.comma:a.after] + line + text[a.after:]
+	}
+	return text[:a.after] + line + text[a.after:]
 }
