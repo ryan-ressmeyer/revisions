@@ -102,9 +102,9 @@ Every Scenario in `specs/overview.md` and then `specs/git-workflow.md`, grouped 
 | A co-author's words | `web/e2e/git.spec.ts: "A co-author's words: Get latest brings a .revisions.toml whose words list holds a word underlined on screen, and the word is no longer underlined, without a reload"` |
 | Ignore a word | `web/e2e/spelling.spec.ts: "Ignore a word: neither teh is underlined, .revisions.toml is unchanged, and after a reload both are underlined again"` |
 | Names from the bibliography | `web/e2e/spelling.spec.ts: "Names from the bibliography: Hubel and Wiesel in an author field are not underlined in prose"` |
-| Next misspelling | pending |
-| Hide underlines | pending |
-| Next shows hidden underlines | pending |
+| Next misspelling | `web/e2e/spelling.spec.ts: "Next misspelling: with three misspellings and the cursor at the start, Mod-; four times selects each in turn and then the first again"` |
+| Hide underlines | `web/e2e/spelling.spec.ts: "Hide underlines: hidden from the count's menu, after a reload no word is underlined, and the count still shows, dimmed"` |
+| Next shows hidden underlines | `web/e2e/spelling.spec.ts: "Next shows hidden underlines: with the underlines hidden, Mod-; selects the next misspelling, the underlines show again, and the count is no longer dimmed"` |
 | Spelling on a snapshot | `web/e2e/spelling.spec.ts: "Spelling on a snapshot: right-clicking an underlined word of an earlier commit offers only Ignore"` |
 
 ## Colour scheme

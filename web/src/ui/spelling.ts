@@ -1,7 +1,7 @@
 // Spell checking in Rich mode, added beside richView. Core decides which
 // source is prose (Plan.prose, spellingWords) and which names the .bib files
 // hold (bibNames); this file checks the words, underlines the misspellings,
-// counts them, and offers corrections in a menu.
+// counts them, offers corrections in a menu, and goes to the next one.
 import {
 	type Extension,
 	Prec,
@@ -58,6 +58,27 @@ const ignored = new Set<string>();
 /** Words on their way into `.revisions.toml`. */
 const adding = new Set<string>();
 
+// Whether underlines show, a per-viewer choice kept in the browser.
+const SHOWN_KEY = "revisions.spelling";
+let shown = (() => {
+	try {
+		return localStorage.getItem(SHOWN_KEY) !== "hidden";
+	} catch {
+		return true;
+	}
+})();
+function show(on: boolean) {
+	shown = on;
+	try {
+		localStorage.setItem(SHOWN_KEY, on ? "shown" : "hidden");
+	} catch {
+		// A convenience; underlines show without it.
+	}
+	recheckAll();
+}
+
+const mac = /Mac|iP(hone|[oa]d)/.test(navigator.platform);
+
 async function text(url: string): Promise<string> {
 	const response = await fetch(url);
 	if (!response.ok) throw new Error(`${url}: ${response.status}`);
@@ -105,6 +126,53 @@ const mistakes = (n: number) =>
 		? "No spelling mistakes"
 		: `${n} spelling mistake${n === 1 ? "" : "s"}`;
 
+/**
+ * An empty menu. Arrow keys move between its items, Escape closes it and
+ * gives the focus back, and the focus leaving it closes it.
+ */
+function menuDOM(label: string, close: (focus: boolean) => void) {
+	const dom = document.createElement("div");
+	dom.setAttribute("role", "menu");
+	dom.setAttribute("aria-label", label);
+	dom.addEventListener("keydown", (event) => {
+		const items = [...dom.querySelectorAll("button")];
+		const at = items.indexOf(document.activeElement as HTMLButtonElement);
+		const step =
+			event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
+		if (step) items.at((at + step) % items.length)?.focus();
+		else if (event.key === "Escape") close(true);
+		else return;
+		event.preventDefault();
+	});
+	// A press keeps the focus where it is, so an item gets its click.
+	dom.addEventListener("mousedown", (event) => event.preventDefault());
+	dom.addEventListener("focusout", (event) => {
+		if (!dom.contains(event.relatedTarget as Node | null)) close(false);
+	});
+	return dom;
+}
+
+function menuItem(
+	menu: HTMLElement,
+	label: string,
+	run: () => void,
+	shortcut?: string,
+) {
+	const button = document.createElement("button");
+	button.type = "button";
+	button.className = "quiet";
+	button.setAttribute("role", "menuitem");
+	button.textContent = label;
+	if (shortcut) {
+		const kbd = document.createElement("kbd");
+		kbd.textContent = shortcut;
+		button.append(kbd);
+	}
+	button.addEventListener("click", run);
+	menu.append(button);
+	return button;
+}
+
 /** Spelling for one open `.tex` file in Rich mode, beside `richView`. */
 export function spelling(config: SpellingConfig): Extension {
 	const personalOf = (): Lexicon =>
@@ -138,7 +206,9 @@ export function spelling(config: SpellingConfig): Extension {
 		);
 		return {
 			wrong,
-			marks: Decoration.set(wrong.map((w) => misspelt.range(w.from, w.to))),
+			marks: shown
+				? Decoration.set(wrong.map((w) => misspelt.range(w.from, w.to)))
+				: Decoration.none,
 		};
 	};
 
@@ -202,26 +272,19 @@ export function spelling(config: SpellingConfig): Extension {
 	});
 
 	const menuView = (view: EditorView, word: SpellingWord): TooltipView => {
-		const dom = document.createElement("div");
-		dom.className = "spelling-menu";
-		dom.setAttribute("role", "menu");
-		dom.setAttribute("aria-label", "Spelling");
 		const close = (focus: boolean) => {
+			// Not again while the menu goes, which can move the focus.
+			if (!view.state.field(menu)) return;
 			view.dispatch({ effects: openMenu.of(null) });
 			if (focus) view.focus();
 		};
-		const item = (label: string, run: () => void) => {
-			const button = document.createElement("button");
-			button.type = "button";
-			button.className = "quiet";
-			button.setAttribute("role", "menuitem");
-			button.textContent = label;
-			button.addEventListener("click", () => {
+		const dom = menuDOM("Spelling", close);
+		dom.className = "spelling-menu";
+		const item = (label: string, run: () => void) =>
+			menuItem(dom, label, () => {
 				close(true);
 				run();
 			});
-			dom.append(button);
-		};
 		// A correction is an ordinary edit, which tracked changes records.
 		if (!view.state.readOnly) {
 			const corrections = english?.suggest(word.text) ?? [];
@@ -257,46 +320,93 @@ export function spelling(config: SpellingConfig): Extension {
 			ignored.add(listed);
 			recheckAll();
 		});
-		// Arrow keys move between the items; Escape or leaving closes.
-		dom.addEventListener("keydown", (event) => {
-			const items = [...dom.querySelectorAll("button")];
-			const at = items.indexOf(document.activeElement as HTMLButtonElement);
-			const step =
-				event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
-			if (step) items.at((at + step) % items.length)?.focus();
-			else if (event.key === "Escape") close(true);
-			else return;
-			event.preventDefault();
-		});
-		// A press keeps the focus where it is, so the item gets its click.
-		dom.addEventListener("mousedown", (event) => event.preventDefault());
-		dom.addEventListener("focusout", (event) => {
-			if (!dom.contains(event.relatedTarget as Node | null)) close(false);
-		});
 		return { dom, mount: () => dom.querySelector("button")?.focus() };
 	};
 
+	// Only an underlined word has a menu.
 	const open = (view: EditorView, at: number) => {
-		const word = view.state
-			.field(field)
-			.wrong.find((w) => w.from <= at && at <= w.to);
+		const word = shown
+			? view.state.field(field).wrong.find((w) => w.from <= at && at <= w.to)
+			: undefined;
 		if (word) view.dispatch({ effects: openMenu.of(word) });
 		return word !== undefined;
 	};
 
+	/** Selects the next misspelling after the cursor, or the previous one,
+	 * wrapping around, and shows the underlines. */
+	const go = (view: EditorView, forward: boolean) => {
+		const { wrong } = view.state.field(field);
+		const at = view.state.selection.main.from;
+		const word = forward
+			? (wrong.find((w) => w.from > at) ?? wrong[0])
+			: (wrong.findLast((w) => w.from < at) ?? wrong.at(-1));
+		if (!shown) show(true);
+		if (word)
+			view.dispatch({
+				selection: { anchor: word.from, head: word.to },
+				scrollIntoView: true,
+			});
+		return true;
+	};
+
+	// The count over the editor's corner, and its menu.
 	const count = ViewPlugin.fromClass(
 		class {
 			readonly dom = document.createElement("div");
 			readonly button = document.createElement("button");
+			readonly list = menuDOM("Spelling mistakes", (focus) =>
+				this.close(focus),
+			);
+			readonly toggle: HTMLButtonElement;
 			constructor(readonly view: EditorView) {
 				views.add(view);
 				// After the file has painted.
 				if (!english) requestAnimationFrame(() => setTimeout(load));
 				this.dom.className = "spelling";
 				this.button.type = "button";
-				this.dom.append(this.button);
+				this.button.setAttribute("aria-haspopup", "menu");
+				this.button.setAttribute("aria-expanded", "false");
+				// The open menu keeps the focus, so this click closes it.
+				this.button.addEventListener("mousedown", (e) => e.preventDefault());
+				this.button.addEventListener("click", () =>
+					this.list.hidden ? this.open() : this.close(false),
+				);
+				this.list.className = "spelling-list";
+				this.list.hidden = true;
+				this.toggle = menuItem(this.list, "", () => {
+					this.close(true);
+					show(!shown);
+				});
+				const goTo = (forward: boolean) => () => {
+					this.close(false);
+					go(view, forward);
+					view.focus();
+				};
+				menuItem(
+					this.list,
+					"Next misspelling",
+					goTo(true),
+					mac ? "⌘;" : "Ctrl+;",
+				);
+				menuItem(
+					this.list,
+					"Previous misspelling",
+					goTo(false),
+					mac ? "⇧⌘;" : "Ctrl+Shift+;",
+				);
+				this.dom.append(this.button, this.list);
 				view.dom.append(this.dom);
 				this.draw();
+			}
+			open() {
+				this.list.hidden = false;
+				this.button.setAttribute("aria-expanded", "true");
+				this.list.querySelector("button")?.focus();
+			}
+			close(focus: boolean) {
+				this.list.hidden = true;
+				this.button.setAttribute("aria-expanded", "false");
+				if (focus) this.button.focus();
 			}
 			update(update: ViewUpdate) {
 				if (update.startState.field(field) !== update.state.field(field))
@@ -307,6 +417,8 @@ export function spelling(config: SpellingConfig): Extension {
 				this.button.textContent = mistakes(
 					this.view.state.field(field).wrong.length,
 				);
+				this.button.classList.toggle("dim", !shown);
+				this.toggle.textContent = shown ? "Hide underlines" : "Show underlines";
 			}
 			destroy() {
 				views.delete(this.view);
@@ -325,6 +437,8 @@ export function spelling(config: SpellingConfig): Extension {
 					key: "Mod-.",
 					run: (view) => open(view, view.state.selection.main.head),
 				},
+				{ key: "Mod-;", run: (view) => go(view, true) },
+				{ key: "Mod-Shift-;", run: (view) => go(view, false) },
 			]),
 		),
 		// A right-click on an underline opens the menu instead of the browser's.

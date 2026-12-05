@@ -258,3 +258,84 @@ test("Spelling on a snapshot: right-clicking an underlined word of an earlier co
 	await expect(menu.getByRole("menuitem")).toHaveText(["Ignore"]);
 	await expect(menu).not.toContainText("No suggestions");
 });
+
+/** The text the editor has selected. */
+const selected = (page: Page) =>
+	page.evaluate(() => getSelection()?.toString());
+
+test("Next misspelling: with three misspellings and the cursor at the start, Mod-; four times selects each in turn and then the first again", async ({
+	page,
+	server,
+}) => {
+	await openWith(
+		page,
+		server,
+		"One wrod here.\n\n\\begin{tabular}{ll}\nCell & secnd \\\\\n\\end{tabular}\n\nAnd a thrid.",
+	);
+	await expect(count(page)).toHaveText("3 spelling mistakes");
+	// The table's misspelling is underlined once its source shows.
+	await expect(underlined(page)).toHaveText(["wrod", "thrid"]);
+	await editor(page).click();
+	await page.keyboard.press("Control+Home");
+	for (const word of ["wrod", "secnd", "thrid", "wrod"]) {
+		await page.keyboard.press("Control+Semicolon");
+		await expect.poll(() => selected(page)).toBe(word);
+		if (word === "secnd")
+			await expect(underlined(page)).toHaveText(["wrod", "secnd", "thrid"]);
+	}
+	await page.keyboard.press("Control+Shift+Semicolon");
+	await expect.poll(() => selected(page)).toBe("thrid");
+});
+
+/** Chooses an item of the count's menu. */
+async function fromCount(page: Page, item: string | RegExp) {
+	await count(page).click();
+	await page
+		.getByRole("menu", { name: "Spelling mistakes" })
+		.getByRole("menuitem", { name: item })
+		.click();
+}
+
+test("Hide underlines: hidden from the count's menu, after a reload no word is underlined, and the count still shows, dimmed", async ({
+	page,
+	server,
+}) => {
+	await openWith(page, server, "We saw teh effect.");
+	await expect(underlined(page)).toHaveText(["teh"]);
+	await count(page).click();
+	const menu = page.getByRole("menu", { name: "Spelling mistakes" });
+	await expect(menu.getByRole("menuitem")).toHaveText([
+		"Hide underlines",
+		"Next misspellingCtrl+;",
+		"Previous misspellingCtrl+Shift+;",
+	]);
+	await page.keyboard.press("Escape");
+	await expect(menu).toHaveCount(0);
+	await expect(count(page)).toBeFocused();
+
+	await fromCount(page, "Hide underlines");
+	await expect(underlined(page)).toHaveCount(0);
+	await page.reload();
+	await expect(count(page)).toHaveText("1 spelling mistake");
+	await expect(count(page)).toHaveClass(/dim/);
+	await expect(underlined(page)).toHaveCount(0);
+});
+
+test("Next shows hidden underlines: with the underlines hidden, Mod-; selects the next misspelling, the underlines show again, and the count is no longer dimmed", async ({
+	page,
+	server,
+}) => {
+	await openWith(page, server, "We saw teh effect.");
+	await fromCount(page, "Hide underlines");
+	await expect(count(page)).toHaveClass(/dim/);
+	await expect(underlined(page)).toHaveCount(0);
+
+	await editor(page).click();
+	await page.keyboard.press("Control+Home");
+	await page.keyboard.press("Control+Semicolon");
+	await expect.poll(() => selected(page)).toBe("teh");
+	await expect(underlined(page)).toHaveText(["teh"]);
+	await expect(count(page)).not.toHaveClass(/dim/);
+	await page.reload();
+	await expect(underlined(page)).toHaveText(["teh"]);
+});
