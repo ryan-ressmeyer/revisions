@@ -892,6 +892,148 @@ describe("user macros", () => {
 	});
 });
 
+describe("prose", () => {
+	/** The words of a plan's prose, in order. */
+	function proseWords(text: string, plan = planOf(text)): string[] {
+		const joined = plan.prose.map((r) => text.slice(r.from, r.to)).join(" ");
+		return Array.from(joined.matchAll(/[\p{L}']+/gu), (m) => m[0]);
+	}
+
+	test("the preamble is not prose, the body is, and a file without \\documentclass is all body", () => {
+		const text = [
+			"\\documentclass{article}",
+			"\\title{Preamble words}",
+			"\\begin{document}",
+			"Body text.",
+			"\\end{document}",
+		].join("\n");
+		expect(proseWords(text)).toEqual(["Body", "text"]);
+		expect(proseWords("Section text.")).toEqual(["Section", "text"]);
+	});
+
+	test("math, keys, paths, URLs, comments, verbatim and environment names are not prose", () => {
+		const text = [
+			"Alpha $\\beta$ \\[ \\gamma \\] \\cite{hubel1962} \\citep[see][p.~3]{key}",
+			"\\ref{fig:gain} \\label{sec:intro} \\includegraphics[width=2cm]{figs/gain}",
+			"\\url{https://example.com/page} \\href{https://example.org/x}{link text}",
+			"% a comment with teh",
+			"\\verb|verbword| \\input{sections/methods} \\bibliography{refs}",
+			"\\begin{verbatim}",
+			"verbatim words",
+			"\\end{verbatim}",
+			"\\begin{center}centred\\end{center} \\cite{half",
+		].join("\n");
+		expect(proseWords(text)).toEqual(["Alpha", "link", "text", "centred"]);
+	});
+
+	test("headings, captions, footnotes, emphasis, highlights and list items are prose", () => {
+		const text = [
+			"\\section{Heading words}",
+			"Run \\emph{emphasised} \\textbf{bold}\\footnote{Footnote words}.",
+			"\\highlight[id=RR,comment={why}]{marked}",
+			"\\begin{figure}[htbp]",
+			"\\includegraphics{a.png}",
+			"\\caption{Caption words}",
+			"\\end{figure}",
+			"\\begin{itemize}",
+			"\\item First item",
+			"\\item[Label] second",
+			"\\end{itemize}",
+		].join("\n");
+		expect(proseWords(text)).toEqual([
+			"Heading",
+			"words",
+			"Run",
+			"emphasised",
+			"bold",
+			"Footnote",
+			"words",
+			"marked",
+			"Caption",
+			"words",
+			"First",
+			"item",
+			"Label",
+			"second",
+		]);
+	});
+
+	test("table cells are prose, but not column specs, rule ranges, keys or deleted text", () => {
+		const text = [
+			"\\begin{tabular}{l|c}",
+			"\\toprule",
+			"Cell one & \\textbf{cell two} \\\\[2pt]",
+			"\\cmidrule(lr){1-2}",
+			"\\multicolumn{2}{c}{spanned \\cite{a}} \\\\",
+			"\\textcolor{red}{tinted} & \\deleted{gone}\\added{new} $x$ \\\\",
+			"\\end{tabular}",
+		].join("\n");
+		expect(proseWords(text)).toEqual([
+			"Cell",
+			"one",
+			"cell",
+			"two",
+			"spanned",
+			"tinted",
+			"new",
+		]);
+	});
+
+	test("deleted and old text are not prose, inserted and new text are, and hidden text follows Markup", () => {
+		const text =
+			"\\added[id=RR]{inserted} \\deleted[id=RR]{removed} \\replaced[id=AB]{newer}{older} \\comment{note}";
+		expect(proseWords(text)).toEqual(["inserted", "newer", "note"]);
+		const clean = buildPlan(text, buildIndex([{ path: "main.tex", text }]), {
+			markup: false,
+		});
+		expect(proseWords(text, clean)).toEqual(["inserted", "newer"]);
+	});
+
+	test("arguments that are names, lengths or keys are not prose; other commands' arguments are", () => {
+		const text = [
+			"\\setcounter{section}{2} \\vspace{1em} \\vspace*{3mm} \\hspace*{2pt} \\SI{3}{\\metre}",
+			"\\bibliographystyle{plainnat} \\nocite{key} \\color{blue} \\num{4}",
+			"\\textcolor{red}{some text} \\textcolor[named]{BrickRed}{named}",
+			"\\colorbox{yellow}{boxed} \\fcolorbox{red}{blue}{framed}",
+			"Line\\\\[2pt] \\todo[inline]{unknown command}",
+		].join("\n");
+		expect(proseWords(text)).toEqual([
+			"some",
+			"text",
+			"named",
+			"boxed",
+			"framed",
+			"Line",
+			"inline",
+			"unknown",
+			"command",
+		]);
+	});
+
+	test("macro and environment definitions, and values drawn for macros, are not prose", () => {
+		const text = [
+			"\\documentclass{article}",
+			"\\newcommand{\\Units}{nine hundred}",
+			"\\newcommand{\\ph}[1]{\\textbf{[#1]}}",
+			"\\begin{document}",
+			"We had \\Units{} cells \\ph{placeholder}.",
+			"\\newcommand{\\later}[1]{body words}",
+			"\\renewenvironment{quote}{\\begin{center}}{\\end{center}}",
+			"\\newenvironment{boxed}[1]{start words}{end words}",
+			"\\end{document}",
+		].join("\n");
+		const index = buildIndex([{ path: "main.tex", text }]);
+		const macros = definedMacros(index, "main.tex", "main.tex");
+		const plan = buildPlan(text, index, { macros });
+		expect(proseWords(text, plan)).toEqual([
+			"We",
+			"had",
+			"cells",
+			"placeholder",
+		]);
+	});
+});
+
 describe("scenarios", () => {
 	const main = fixture("main.tex");
 	const plan = buildPlan(main, buildIndex(fixtureFiles));
@@ -1051,6 +1193,12 @@ describe("tolerance", () => {
 			}
 			if (p.type !== "line" && p.group !== -1 && !plan.groups[p.group])
 				return "no group";
+		}
+		let end = 0;
+		for (const r of plan.prose) {
+			if (r.from < end || r.from > r.to || r.to > text.length)
+				return "prose not sorted, disjoint and in bounds";
+			end = r.to;
 		}
 		return undefined;
 	}

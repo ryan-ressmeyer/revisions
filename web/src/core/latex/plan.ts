@@ -232,6 +232,14 @@ export interface Plan {
 	groups: PlanGroup[];
 	/** Every `changes` macro in the body, in source order, outer before inner. */
 	changes: PlanChange[];
+	/**
+	 * The source ranges the spell checker reads, sorted and disjoint: the
+	 * body text the view shows, table cells included, and the arguments of
+	 * commands it does not draw, less names, lengths, keys, paths and URLs.
+	 * Deleted and old text are left out, and so is text Markup off hides.
+	 * Split them into words with `spellingWords`.
+	 */
+	prose: Range[];
 }
 
 const headingLevels = new Map(
@@ -295,6 +303,58 @@ const katexEnvs = new Map([
 ]);
 const labelPattern = /\\label\s*\{[^{}]*\}/g;
 
+// Commands whose leading arguments are names, lengths, keys, paths or URLs:
+// how many brace arguments, with the bracket arguments before them, are not
+// prose. Keys and paths count too, for when a half-typed one is not drawn.
+const notProse = new Map<string, number>([
+	...[
+		..."bibliographystyle pagestyle thispagestyle pagenumbering setcounter addtocounter stepcounter newcounter setlength addtolength vspace hspace linespread fontsize color nocite SI si num qty unit ang newenvironment renewenvironment".split(
+			" ",
+		),
+		..."\\ begin end label linelabel includegraphics graphicspath url input include subfile bibliography bibitem".split(
+			" ",
+		),
+		...definers,
+		...cites,
+		...refs,
+	].map((name) => [name, Number.POSITIVE_INFINITY] as const),
+	["textcolor", 1],
+	["colorbox", 1],
+	["fcolorbox", 2],
+	["href", 1],
+]);
+
+// The index of the first child of `cmd` past its arguments that are not prose.
+// ponytail: an unknown command's arguments are the groups touching it, so a
+// listed one written `\setlength{\x} {1pt}` leaves `{1pt}` as prose. Give it
+// a signature in `scan` if that turns up.
+function proseFrom(cmd: Command): number {
+	let left = notProse.get(cmd.name) ?? 0;
+	let i = 0;
+	for (; left > 0 && i < cmd.children.length; i++) {
+		const n = cmd.children[i];
+		if (n?.kind === "group" && !n.bracket) left--;
+	}
+	return i;
+}
+
+// The prose of source a table cell shows as written.
+function rawProse(text: string, nodes: Node[], prose: Range[]): void {
+	for (const node of nodes) {
+		if (node.kind === "text") prose.push({ from: node.from, to: node.to });
+		else if (node.kind === "group" || node.kind === "env")
+			rawProse(text, node.children, prose);
+		else if (node.kind === "command") {
+			const c = changeOf(text, node);
+			if (c?.kind === "deleted") continue;
+			const kids = c
+				? (node.args[1]?.children ?? [])
+				: node.children.slice(proseFrom(node));
+			rawProse(text, kids, prose);
+		}
+	}
+}
+
 /** How to render. */
 export interface PlanOptions {
 	/**
@@ -331,6 +391,9 @@ export function buildPlan(
 	const changes: PlanChange[] = [];
 	const lineDepth = new Map<number, number>();
 	const hiddenLines = new Set<number>();
+	const prose: Range[] = [];
+	// False while walking text that is drawn but not prose.
+	let inProse = true;
 
 	let body: Node[] = root.children;
 	let bodyStart = 0;
@@ -377,6 +440,14 @@ export function buildPlan(
 		});
 	};
 	const inner = (g: Group) => text.slice(g.from + 1, g.to - 1);
+
+	// `walk`, but none of the text is prose.
+	const quietWalk = (nodes: Node[], float?: string, depth = 0) => {
+		const was = inProse;
+		inProse = false;
+		walk(nodes, float, depth);
+		inProse = was;
+	};
 
 	// The line holding `r` when nothing but blanks shares it.
 	const ownLine = (r: Range): Range | undefined => {
@@ -432,13 +503,13 @@ export function buildPlan(
 		hide(c.from, c.text.from, g);
 		const cls = c.kind === "replaced" ? "added" : c.kind;
 		if (markup) mark(c.text, g, cls, attrs);
-		walk(first?.children ?? [], undefined);
+		(c.kind === "deleted" ? quietWalk : walk)(first?.children ?? []);
 		if (c.old && !markup) {
 			hide(c.text.to, c.to, g);
 		} else if (c.old) {
 			hide(c.text.to, c.old.from, g);
 			mark(c.old, g, "deleted", attrs);
-			walk(second?.children ?? [], undefined);
+			quietWalk(second?.children ?? []);
 			hide(c.old.to, c.to, g);
 		} else {
 			hide(c.text.to, c.to, g);
@@ -558,7 +629,7 @@ export function buildPlan(
 		}
 		if (tabulars.has(env.name) && env.end) {
 			const line = ownLine(env);
-			widget(line ?? env, table(text, env, index, macros), !!line);
+			widget(line ?? env, table(text, env, index, macros, prose), !!line);
 			return;
 		}
 		walk(env.children, float, depth);
@@ -580,13 +651,18 @@ export function buildPlan(
 			} else if (node.kind === "env") {
 				environment(node, float, depth);
 			} else if (node.kind === "command") {
-				if (!command(node, float)) walk(node.children, float, depth);
+				if (!command(node, float)) {
+					const from = proseFrom(node);
+					quietWalk(node.children.slice(0, from), float, depth);
+					walk(node.children.slice(from), float, depth);
+				}
 			} else if (node.kind === "group") {
 				walk(node.children, float, depth);
 			} else if (node.kind === "escape") {
 				const s = escapes.get(text.slice(node.from, node.to));
 				if (s !== undefined) widget(node, { kind: "symbol", text: s });
 			} else if (node.kind === "text") {
+				if (inProse) prose.push({ from: node.from, to: node.to });
 				for (
 					let i = text.indexOf("~", node.from);
 					i >= 0 && i < node.to;
@@ -635,7 +711,7 @@ export function buildPlan(
 		end = p.to;
 		return true;
 	});
-	return { bodyStart, primitives: safe, groups, changes };
+	return { bodyStart, primitives: safe, groups, changes, prose };
 }
 
 /**
@@ -881,7 +957,8 @@ function columns(spec: string): ("l" | "c" | "r")[] {
 	return out;
 }
 
-// The table widget for a closed tabular environment.
+// The table widget for a closed tabular environment. Adds the cells' prose
+// to `prose`.
 // ponytail: cells know styles, math, citations and references; anything
 // else, `changes` markup and `\label` included, is a raw fragment. Teach
 // `fragments` more kinds when tables with tracked changes show up.
@@ -890,6 +967,7 @@ function table(
 	env: Env,
 	index: ProjectIndex,
 	macros: Macros,
+	prose: Range[],
 ): Widget {
 	const spec = env.begin.args.at(-1);
 	const align =
@@ -932,12 +1010,17 @@ function table(
 				const parts = top
 					? text.slice(node.from, node.to).split("&")
 					: [text.slice(node.from, node.to)];
+				let at = node.from;
 				parts.forEach((part, i) => {
 					if (i > 0) endCell();
+					const from = at;
+					at += part.length + 1;
 					const s = part.replace(/\s+/g, " ").replaceAll("~", " ");
 					if (!s) return;
 					if (skipRuleArg && s.trim()) skipRuleArg = s.trim().startsWith("(");
-					if (!skipRuleArg) addText(s, styles);
+					if (skipRuleArg) return;
+					addText(s, styles);
+					prose.push({ from, to: from + part.length });
 				});
 			} else if (node.kind === "escape") {
 				const s = escapes.get(text.slice(node.from, node.to));
@@ -988,7 +1071,10 @@ function table(
 				} else {
 					const v = valueWidget(node, macros);
 					if (v) push(v);
-					else raw();
+					else {
+						raw();
+						rawProse(text, [node], prose);
+					}
 				}
 			}
 			// Comments, open/close delimiters and the like contribute nothing.

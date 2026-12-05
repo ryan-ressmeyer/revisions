@@ -108,6 +108,8 @@ sig("o", "item");
 sig("mmm", "multicolumn");
 sig("v", "url");
 sig("vm", "href");
+// So `\vspace*{…}` keeps its argument, which is not prose.
+sig("m", "vspace hspace");
 
 const envSigs = new Map<string, string>();
 for (const name of ["figure", "figure*", "table", "table*"]) {
