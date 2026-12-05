@@ -163,6 +163,40 @@ func TestConfigEngine(t *testing.T) {
 	}
 }
 
+// See "The words list" in specs/architecture.md.
+func TestConfigWords(t *testing.T) {
+	for config, want := range map[string][]string{
+		"entry = \"main.tex\"\n": {},
+		"# Revisions\nwords = [ # added by Revisions\n  \"saccadic\", # mine\n  # 'commented',\n\n  'V1',\n  \"caf\\u00e9\"\n]\nentry = \"main.tex\"\n": {"saccadic", "V1", "café"},
+		"words = [\"b\", 'a',] # inline\n":  {"b", "a"},
+		"words=[]":                          {},
+		"words = [\r\n  \"crlf\",\r\n]\r\n": {"crlf"},
+		"[spell]\nwords = [\"x\"]\n":        {}, // not at the top level
+	} {
+		paths, _ := newRepo(t, map[string]string{".revisions.toml": config})
+		if p := load(t, paths); !reflect.DeepEqual(p.Words, want) || p.Words == nil {
+			t.Errorf("%q: words %#v, want %#v", config, p.Words, want)
+		}
+	}
+	if p := load(t, func() Paths { paths, _ := newRepo(t, nil); return paths }()); p.Words == nil || len(p.Words) != 0 {
+		t.Errorf("without .revisions.toml: words %#v, want []", p.Words)
+	}
+}
+
+// A words key that is not an array of strings gives no words, and the rest of
+// the file is still read.
+func TestConfigWordsThatCannotBeRead(t *testing.T) {
+	for _, words := range []string{
+		`words = "saccadic"`, `words = 3`, `words = [1]`, `words = ["a" "b"]`, `words = [["a"]]`,
+		`words = ["a",,]`, `words = ["a"`, "words = [\n  \"a\",", `words = """a"""`, `words =`,
+	} {
+		paths, _ := newRepo(t, map[string]string{".revisions.toml": words + "\nentry = \"supplement.tex\"\n"})
+		if p := load(t, paths); p.Words == nil || len(p.Words) != 0 || p.Entry != "supplement.tex" {
+			t.Errorf("%q: words %#v entry %q, want [] and supplement.tex", words, p.Words, p.Entry)
+		}
+	}
+}
+
 // A config entry that cannot be used is reported as no entry rather than
 // silently building some other document.
 func TestConfigEntryThatCannotBeUsed(t *testing.T) {

@@ -114,6 +114,7 @@ type projectBody struct {
 	EntryCandidates []string
 	EntryFromConfig bool
 	Engine          string
+	Words           []string
 	Files           []struct {
 		Path, Kind string
 		Size       int64
@@ -127,7 +128,7 @@ func TestProjectOffersEveryEntryCandidate(t *testing.T) {
 
 	rec := api(t, s, "GET", R+"/project", nil)
 	p := decode[projectBody](t, rec)
-	if p.Entry != "main.tex" || p.EntryFromConfig || p.Engine != "pdflatex" ||
+	if p.Entry != "main.tex" || p.EntryFromConfig || p.Engine != "pdflatex" || p.Words == nil || len(p.Words) != 0 ||
 		!reflect.DeepEqual(p.EntryCandidates, []string{"main.tex", "supplement.tex"}) {
 		t.Errorf("project = %+v", p)
 	}
@@ -145,7 +146,7 @@ func TestProjectOffersEveryEntryCandidate(t *testing.T) {
 
 	// The body has exactly the fields of the contract.
 	keys := decode[map[string]json.RawMessage](t, rec)
-	for _, k := range []string{"entry", "entryCandidates", "entryFromConfig", "engine", "files"} {
+	for _, k := range []string{"entry", "entryCandidates", "entryFromConfig", "engine", "words", "files"} {
 		if _, ok := keys[k]; !ok {
 			t.Errorf("project lacks %q", k)
 		}

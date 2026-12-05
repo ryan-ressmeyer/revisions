@@ -35,6 +35,7 @@ type Project struct {
 	EntryCandidates []string `json:"entryCandidates"`
 	EntryFromConfig bool     `json:"entryFromConfig"`
 	Engine          string   `json:"engine"`
+	Words           []string `json:"words"` // the words list of .revisions.toml, in file order
 	Files           []File   `json:"files"`
 }
 
@@ -98,13 +99,16 @@ func (p Paths) LoadProject(id RepoID) (Project, error) {
 	if err != nil {
 		return Project{}, err
 	}
-	proj := Project{Engine: "pdflatex", EntryCandidates: []string{}, Files: files}
+	proj := Project{Engine: "pdflatex", EntryCandidates: []string{}, Words: []string{}, Files: files}
 
 	config := readConfig(root)
-	if e := config["engine"]; e == "xelatex" || e == "lualatex" {
+	if config.words != nil {
+		proj.Words = config.words.words
+	}
+	if e := config.values["engine"]; e == "xelatex" || e == "lualatex" {
 		proj.Engine = e
 	}
-	if entry, ok := config["entry"]; ok {
+	if entry, ok := config.values["entry"]; ok {
 		proj.EntryFromConfig = true
 		if _, err := Resolve(root, entry); err == nil && safeEntryName(entry) {
 			proj.Entry = entry
@@ -176,44 +180,160 @@ func hasDocumentclass(src string) bool {
 	return false
 }
 
-// readConfig returns the top-level string keys of .revisions.toml, or nothing
-// when the file is absent or unusable.
+// config is what Revisions reads of .revisions.toml.
+type config struct {
+	values map[string]string // top-level `key = "string"` lines
+	words  *wordsArray       // the top-level words array, nil when there is none
+	bad    bool              // words is present but is not an array of strings
+	header int               // offset of the first table header, or -1
+}
+
+// wordsArray is the words array as the file spells it.
+type wordsArray struct {
+	key, end int      // from the key to just past the closing bracket
+	words    []string // in file order
+	tokens   []string // each word as written, quotes included
+	lines    []int    // offset of the start of each word's line
+	after    int      // where the line of a word that sorts after every other goes
+	comma    int      // just past the last word when no comma follows it, else -1
+	perLine  bool     // written one word per line
+}
+
+// readConfig reads .revisions.toml, or nothing when the file is absent or
+// unusable.
+func readConfig(root string) config {
+	data, _, _ := ReadFile(root, ".revisions.toml") // nil on any failure
+	return parseConfig(string(data))
+}
+
+// parseConfig reads the top-level string keys and the words array of a
+// .revisions.toml. See "The words list" in specs/architecture.md.
 //
-// ponytail: reads only `key = "value"` and `key = 'value'` lines before the
-// first [table]; other TOML (multi-line strings, arrays, dotted keys) is
-// ignored. Swap in a real TOML parser when the file needs more than strings.
-func readConfig(root string) map[string]string {
-	config := map[string]string{}
-	data, _, err := ReadFile(root, ".revisions.toml")
-	if err != nil {
-		return config
+// ponytail: reads only `key = "value"` and `key = 'value'` lines and the
+// `words` array of basic or literal strings, with bare keys, before the first
+// line that starts with `[`; other TOML (multi-line strings, other arrays,
+// inline tables, quoted or dotted keys, escapes Go does not share) is ignored
+// or makes `words` unreadable. Swap in a real TOML parser when the file needs
+// more than strings and one list of them.
+func parseConfig(text string) config {
+	c := config{values: map[string]string{}, header: -1}
+	off := 0
+	if strings.HasPrefix(text, utf8BOM) {
+		off = len(utf8BOM)
 	}
-	for line := range strings.Lines(string(data)) {
-		line = strings.TrimSpace(line)
-		if strings.HasPrefix(line, "[") {
+	for off < len(text) {
+		line := text[off:]
+		if nl := strings.IndexByte(line, '\n'); nl >= 0 {
+			line = line[:nl+1]
+		}
+		next := off + len(line)
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "[") {
+			c.header = off
 			break
 		}
-		key, rest, ok := strings.Cut(line, "=")
+		key, rest, ok := strings.Cut(trimmed, "=")
 		key, rest = strings.TrimSpace(key), strings.TrimSpace(rest)
-		if !ok || key == "" || strings.HasPrefix(key, "#") || rest == "" {
-			continue
+		switch {
+		case !ok || key == "" || strings.HasPrefix(key, "#"):
+		case key == "words":
+			// The value starts on the key's line, after spaces and tabs.
+			at := off + strings.IndexByte(line, '=') + 1
+			for at < len(text) && (text[at] == ' ' || text[at] == '\t') {
+				at++
+			}
+			c.words = parseWords(text, next-len(strings.TrimLeft(line, " \t")), at)
+			if c.bad = c.words == nil; !c.bad {
+				next = c.words.end
+			}
+		default:
+			if _, value, ok := stringAt(rest); ok {
+				c.values[key] = value
+			}
 		}
-		switch rest[0] {
-		case '"':
-			// QuotedPrefix finds the closing quote, so a trailing comment is
-			// left behind. Go's escapes cover the TOML ones a path needs.
-			if quoted, err := strconv.QuotedPrefix(rest); err == nil {
-				if value, err := strconv.Unquote(quoted); err == nil {
-					config[key] = value
-				}
-			}
-		case '\'':
-			if value, _, ok := strings.Cut(rest[1:], "'"); ok {
-				config[key] = value
-			}
+		off = next
+	}
+	return c
+}
+
+// parseWords reads the array of strings that starts at text[i] for the key at
+// text[key], or returns nil when there is none.
+func parseWords(text string, key, i int) *wordsArray {
+	if i >= len(text) || text[i] != '[' {
+		return nil
+	}
+	a := &wordsArray{key: key, comma: -1, perLine: true}
+	prev := lineStart(text, i) // the line of the last word, or of the bracket
+	for i = skipBlank(text, i+1); i < len(text) && text[i] != ']'; {
+		token, word, ok := stringAt(text[i:])
+		if !ok {
+			return nil
+		}
+		a.perLine = a.perLine && lineStart(text, i) != prev
+		prev = lineStart(text, i)
+		a.words, a.tokens, a.lines = append(a.words, word), append(a.tokens, token), append(a.lines, prev)
+		a.after = i + len(token)
+		a.comma = a.after
+		if i = skipBlank(text, a.after); i < len(text) && text[i] == ',' {
+			a.perLine = a.perLine && !strings.Contains(text[a.after:i], "\n")
+			a.comma = -1
+			i = skipBlank(text, i+1)
+		} else if i >= len(text) || text[i] != ']' {
+			return nil
 		}
 	}
-	return config
+	if i >= len(text) {
+		return nil
+	}
+	a.perLine = a.perLine && lineStart(text, i) != prev
+	a.end = i + 1
+	if a.words == nil {
+		a.words, a.after = []string{}, lineStart(text, i)
+	} else {
+		a.after += strings.IndexByte(text[a.after:], '\n') + 1 // the start of the next line
+	}
+	return a
+}
+
+// skipBlank returns the offset of the first byte at or after i that is not
+// white space, a line break, or part of a # comment.
+func skipBlank(text string, i int) int {
+	for i < len(text) {
+		switch text[i] {
+		case ' ', '\t', '\r', '\n':
+			i++
+		case '#':
+			if nl := strings.IndexByte(text[i:], '\n'); nl >= 0 {
+				i += nl
+			} else {
+				i = len(text)
+			}
+		default:
+			return i
+		}
+	}
+	return i
+}
+
+func lineStart(text string, i int) int { return strings.LastIndexByte(text[:i], '\n') + 1 }
+
+// stringAt reads the TOML basic or literal string at the start of s and
+// returns it as written and its value.
+func stringAt(s string) (token, value string, ok bool) {
+	switch {
+	case strings.HasPrefix(s, `"`):
+		// QuotedPrefix finds the closing quote, so a trailing comment is left
+		// behind. Go's escapes cover the TOML ones a path or a word needs.
+		if token, err := strconv.QuotedPrefix(s); err == nil {
+			value, err := strconv.Unquote(token)
+			return token, value, err == nil
+		}
+	case strings.HasPrefix(s, "'"):
+		if end := strings.IndexAny(s[1:], "'\n"); end >= 0 && s[1+end] == '\'' {
+			return s[:end+2], s[1 : end+1], true
+		}
+	}
+	return "", "", false
 }
 
 // The user's entry choice is per-machine state under the config directory. It
