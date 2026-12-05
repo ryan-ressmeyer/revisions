@@ -22,6 +22,8 @@ The old repository is read-only evidence of earlier choices. It is not a feature
 
 **Commenting and tracking changes.** The collaborator highlights text and attaches a comment. The comment lives in the LaTeX source as a `changes` macro, and a Resolve button removes it [1, Q6, Q30]. Tracked changes are off by default. When the collaborator turns them on for a session, edits are recorded as `changes` markup, and each tracked change has Accept and Reject buttons. Accept all and Reject all apply to every tracked change [1, Q8, Q38].
 
+**Spelling.** The inline view underlines misspelled words in the prose and leaves LaTeX commands, keys, and math alone. Right-clicking an underlined word offers corrections, Add to dictionary, and Ignore. Added words are kept in `.revisions.toml`, so they travel with the manuscript to every co-author. A small count at the bottom right of the editor shows how many misspellings the open file holds, and clicking it opens a menu that hides or shows the underlines and moves to the next or previous one. The raw source view has no spell checking [27].
+
 **Sending changes back.** A GitKraken-style commit graph shows local and remote history. Within the permissions of their own GitHub account, the collaborator can review diffs, commit, get the latest changes, send, create, switch, or delete branches, open a pull request, force-push, and discard changes [1, Q11–Q12, Q28; 15]. Force-push and discard each show what they will destroy and require one confirmation [1, Q29]. Any commit in the history can be viewed as a read-only snapshot, from which the collaborator goes back to their branch or starts a new one [9]. Revisions checks GitHub for co-authors' changes and offers to remove local branches that a merged pull request has finished. `specs/git-workflow.md` describes these journeys in full [15].
 
 **Installing.** The collaborator follows a written page for macOS, Linux, or Windows that installs Git and a TeX distribution and then pastes one command. The command downloads Revisions from the latest GitHub Release of the public repository, which is MIT licensed, and puts it where the platform's app launcher finds it [9]. If `latexmk` is missing, Revisions guides them to install MacTeX, MiKTeX, or TeX Live [1, Q21, Q34]. When a new version is released, Revisions says so on its own screens, and one button installs it and restarts Revisions in the same tab [12]. Check for updates in Settings looks at once [20].
@@ -34,7 +36,7 @@ The old repository is read-only evidence of earlier choices. It is not a feature
 
 **Manuscript source of truth.** The Git working tree holds the manuscript. Comments and tracked changes are LaTeX source, using the `changes` package [1, Q6–Q7]. Revisions keeps no separate database of comments or edits.
 
-**Configuration.** A `.revisions.toml` file at the repository root MAY name the entry file, overriding auto-detection [1, Q36]. It MAY also name the TeX engine [7]. The `changes` author ID is a per-user Revisions setting, with a default suggested from the GitHub account [1, Q31]. The build timeout is also a per-user setting [7].
+**Configuration.** A `.revisions.toml` file at the repository root MAY name the entry file, overriding auto-detection [1, Q36]. It MAY also name the TeX engine [7], and it MAY list words the spell checker accepts. Configuration that belongs to the manuscript lives in this one file rather than in further files of its own [27, Q1]. The `changes` author ID is a per-user Revisions setting, with a default suggested from the GitHub account [1, Q31]. The build timeout is also a per-user setting [7].
 
 **Builds.** `latexmk` chooses between Biber and BibTeX. Figures must be in a format the engine reads natively. EPS and SVG conversion need shell escape, which is disabled, so they are unsupported [7].
 
@@ -288,6 +290,82 @@ The inline view SHALL offer a Markup toggle, on by default. With markup off, the
 
 - WHEN tracking is on, Markup is off, and the user replaces a word
 - THEN the source records a `\replaced` macro and the inline view shows only the new word
+
+### Requirement: Spell check in the inline view
+
+The inline view SHALL underline each misspelled word of the open `.tex` file with a wavy red line and SHALL mark it as misspelled for screen readers. The raw source view SHALL show no underline, count, or spelling menu [27].
+
+A word is a run of letters, digits, and apostrophes that holds at least one letter. A hyphenated word SHALL be checked part by part, a possessive `'s` SHALL pass when the word before it passes, and a soft hyphen `\-` inside a word SHALL NOT split it. Acronyms, words with digits, and words with inner capitals SHALL be checked like any other word [27, Q6].
+
+Revisions SHALL check the text after `\begin{document}`, or the whole file when it has no `\documentclass`. That covers running prose, headings, captions, footnotes, list items, table cells, emphasised and highlighted text, the inserted or new text of tracked changes, and the arguments of commands the inline view does not render, except a fixed list of commands whose arguments are names, lengths, or keys, such as `\bibliographystyle`, `\setcounter`, and `\vspace` [27, Q5]. Revisions SHALL NOT check the preamble, math, command names, citation, reference, and label keys, file paths, URLs, `%` comments, verbatim text, deleted text or the old text of a replacement, the text shown for the manuscript's own macros, or text hidden while Markup is off. A misspelling inside a table SHALL count, and SHALL be underlined once the table's source is revealed. The word being typed SHALL NOT be underlined until the cursor leaves it.
+
+A word SHALL count as correct when it is in Revisions' US English dictionary [27, Q2], in the list of scientific words Revisions ships [27, Q7], in the `words` list of `.revisions.toml`, in the `author` or `editor` field of an entry in one of the project's `.bib` files, or ignored in this session [27, Q4]. A word listed in lower case SHALL also be correct capitalised or in capitals. A word listed with capitals SHALL be correct only in that form or in capitals.
+
+Right-clicking an underlined word, or pressing Mod-. with the cursor in one, SHALL open a menu that lists up to five corrections, then Add to dictionary and Ignore. With no corrections, the menu SHALL say "No suggestions". A right-click anywhere else SHALL show the browser's own menu [27, Q3, Q9]. Choosing a correction SHALL replace the word as an ordinary edit, so that it is recorded as a tracked change while tracking is on. When the open file cannot be edited, the menu SHALL leave out corrections, and on a snapshot it SHALL also leave out Add to dictionary.
+
+Add to dictionary SHALL add the word to the `words` list of the `.revisions.toml` at the repository root, creating the file when it is absent. It SHALL keep the list one word per line in alphabetical order and SHALL keep every other byte of the file. The word SHALL stop being underlined at once, and the change to `.revisions.toml` SHALL show among the uncommitted changes like any other. A word is removed by editing `.revisions.toml`. When `.revisions.toml` changes on disk, as after Get latest, its list SHALL take effect without a reload [27, Q1]. Ignore SHALL stop underlining the word in every file until the page reloads, and SHALL store nothing [27, Q10].
+
+A small button at the bottom right of the editor SHALL show how many misspellings the open file holds. Clicking it SHALL open a menu that hides or shows the underlines and goes to the next or previous misspelling, each item showing its shortcut. Mod-; SHALL select the next misspelling after the cursor, and Mod-Shift-; the previous one, wrapping around within the open file [27, Q4, Q8, Q9]. The choice to hide the underlines SHALL be remembered in the browser, and while they are hidden the count SHALL stay, dimmed. [NEEDS CLARIFICATION: whether Next and Previous show the underlines again when they are hidden.] Spelling SHALL add no control to the top bar [27, Q4].
+
+#### Scenario: Misspelled word
+
+- WHEN a paragraph in the inline view contains "teh"
+- THEN "teh" is underlined, and the raw source view shows it without an underline
+
+#### Scenario: LaTeX is not prose
+
+- WHEN a paragraph holds `\citep{hubel1962}`, `$\alpha$`, `\ref{fig:gain}`, `\vspace{2mm}`, and a `%` comment with a misspelling, and a `\footnote` in it holds "teh"
+- THEN only "teh" is underlined
+
+#### Scenario: Word being typed
+
+- WHEN the user types "recieve" in a paragraph
+- THEN the word is not underlined until the cursor leaves it
+
+#### Scenario: Tracked correction
+
+- WHEN tracking is on and the user chooses a correction from the menu of an underlined word
+- THEN the source records a `\replaced` macro holding the correction
+
+#### Scenario: Add to dictionary
+
+- WHEN the user adds "saccadic" to the dictionary in a repository without `.revisions.toml`
+- THEN `.revisions.toml` holds a `words` list with "saccadic", the word is no longer underlined, and `.revisions.toml` shows as an uncommitted change
+
+#### Scenario: Add keeps the file
+
+- WHEN `.revisions.toml` names an entry file and lists two words, and the user adds a word that sorts between them
+- THEN the file gains only that word's line, between the other two, and every other byte stays
+
+#### Scenario: A co-author's words
+
+- WHEN Get latest brings a `.revisions.toml` whose `words` list holds a word underlined on screen
+- THEN that word is no longer underlined, without a reload
+
+#### Scenario: Ignore a word
+
+- WHEN the user ignores a word that appears twice
+- THEN neither occurrence is underlined, `.revisions.toml` is unchanged, and after a reload both are underlined again
+
+#### Scenario: Names from the bibliography
+
+- WHEN a `.bib` entry has `author = {Hubel, David H. and Wiesel, Torsten N.}`
+- THEN "Hubel" and "Wiesel" in prose are not underlined
+
+#### Scenario: Next misspelling
+
+- WHEN the open file has three misspellings and the user presses Mod-; four times with the cursor at the start
+- THEN the count shows 3, and the selection moves to each misspelling in turn and then back to the first
+
+#### Scenario: Hide underlines
+
+- WHEN the user hides the underlines from the count's menu and reloads the page
+- THEN no word is underlined, and the count still shows, dimmed
+
+#### Scenario: Spelling on a snapshot
+
+- WHEN the user right-clicks an underlined word while viewing an earlier commit as a snapshot
+- THEN the menu offers only Ignore
 
 ### Requirement: Colour scheme
 
@@ -631,6 +709,16 @@ Home and the open project SHALL stay mounted through sign-out, auth loss, reconn
 
 **Backup refs for force-push and discard.** Rejected in favor of confirmation that shows the consequences [1, Q29].
 
+**The browser's own spell checking.** Redraft turned it on. Browsers treat the `spellcheck` attribute as a hint, Chromium 152 was reported to check only text the user types, and WebKit does not mark misspellings in pasted text, so a manuscript's existing text might never be checked. Automated tests cannot see its underlines, and the words it learns stay on one computer. Rejected in favour of Revisions' own checker [27].
+
+**Harper, a grammar checker compiled to WebAssembly.** It would catch grammar as well as spelling. It adds 20.6 MB to a 15.7 MB program, needs the Content-Security-Policy to allow WebAssembly, supports only English, and describes its API as unstable. Rejected [27].
+
+**LanguageTool.** It needs a Java server or sends the manuscript's text to a web service. Rejected [27].
+
+**A separate word-list file in the repository.** Rejected so that the manuscript's configuration stays in `.revisions.toml` [27, Q1].
+
+**Skipping acronyms and words with digits**, as Word and Google Docs do by default. Rejected in favour of checking every word and adding legitimate ones to a dictionary [27, Q6].
+
 ## Prior art
 
 **Redraft** [2] is the predecessor. The user re-examined each of its safety mechanisms against its complexity cost and kept the following [1, Q13–Q23].
@@ -646,9 +734,12 @@ Redraft's OpenIrisDPI trust profile, protected objects, and separate Source View
 
 **Overleaf** is the model for the split layout, SyncTeX navigation, citation and reference status, and retaining the last good PDF [1, Q10, Q16, Q37]. **GitKraken** is the model for the commit graph [1, Q28]. The LaTeX **`changes`** package supplies the comment and tracked-change markup [1, Q7].
 
+Overleaf also checks spelling in the browser with Hunspell and offers corrections and a learned word from a context menu. It keeps learned words per user on its server, where Revisions keeps them per manuscript in the repository [27].
+
 ## Unresolved questions
 
 - [NEEDS CLARIFICATION: How a kamaji-hosted share page would reach collaborators outside the tailnet. Deferred.]
+- [NEEDS CLARIFICATION: Whether Next and Previous misspelling show the underlines again when they are hidden.]
 
 ## Sources
 
@@ -678,3 +769,4 @@ Redraft's OpenIrisDPI trust profile, protected objects, and separate Source View
 - [24] The owner's report of 2026-12-01 that PDF figures did not show in the inline view, found to be because the manuscript places every figure through its own `\manuscriptfigure` macro; the owner's request that figure files open from the file tree and that a figure in the inline view show larger on a click; and the owner's choice of a click that enlarges over one that reveals the source.
 - [25] The owner's requests of 2026-12-01, after trying [24], to zoom into the enlarged figure to see single panels, and to hide the braces around a macro figure's caption while still showing its label and setting the caption apart from plain text, with a faint rule at its left.
 - [26] The owner's request of 2026-12-01 that labels given to the manuscript's own macros, such as the third argument of `\manuscriptfigure`, count as defined, so that references to figures resolve.
+- [27] `notes/grill-spell-check-01.md`. Spell-check research and interview, 2026-12-04 to 2026-12-05, with the sources the research cites. Q numbers refer to its questions.

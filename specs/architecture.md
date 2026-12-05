@@ -12,14 +12,15 @@ Redraft accumulated cruft because nothing constrained where new behaviour went [
 
 ### Division of responsibility
 
-- **Server (Go).** File reads and hash-checked saves, path containment, entry-file detection, `latexmk` builds, SyncTeX queries, Git operations, GitHub sign-in and API calls, settings, and request hardening. The server never parses LaTeX beyond finding `\documentclass`.
-- **Browser core (`web/src/core`, pure TypeScript).** The LaTeX scanner, the render plan for the inline view, `changes` markup operations, tracked-change transforms, bibliography and label indexing, and commit-graph layout. Core imports nothing from the DOM, React, or CodeMirror, so every rule in it is unit-tested as a pure function.
-- **Browser UI (`web/src/ui`).** React components, the CodeMirror editor, the pdf.js viewer, and the API client. UI code holds no LaTeX rules; it asks core. Per-viewer conveniences, such as the colour scheme, pane layout, and file-tree state, live in `localStorage`; manuscript text never does. `web/public/theme.js`, a classic same-origin script in `index.html`, sets `<html data-theme>` before first paint, and the CSS variables follow that attribute.
+- **Server (Go).** File reads and hash-checked saves, path containment, entry-file detection, `latexmk` builds, SyncTeX queries, Git operations, GitHub sign-in and API calls, settings, the spell checker's `words` list in `.revisions.toml`, and request hardening. The server never parses LaTeX beyond finding `\documentclass`.
+- **Browser core (`web/src/core`, pure TypeScript).** The LaTeX scanner, the render plan for the inline view, the words to spell check, `changes` markup operations, tracked-change transforms, bibliography and label indexing, and commit-graph layout. Core imports nothing from the DOM, React, or CodeMirror, so every rule in it is unit-tested as a pure function.
+- **Browser UI (`web/src/ui`).** React components, the CodeMirror editor, the pdf.js viewer, the spell checker, and the API client. UI code holds no LaTeX rules; it asks core. Per-viewer conveniences, such as the colour scheme, pane layout, and file-tree state, live in `localStorage`; manuscript text never does. `web/public/theme.js`, a classic same-origin script in `index.html`, sets `<html data-theme>` before first paint, and the CSS variables follow that attribute.
 
 ### Stack
 
 - Go, standard library only, with one exception: `github.com/zalando/go-keyring` for the operating-system keychain. HTTP routing uses `net/http` method-and-path patterns.
-- TypeScript in strict mode, React, CodeMirror 6, pdf.js (`pdfjs-dist`), KaTeX, built with Vite. Tests use Vitest. Biome lints and formats.
+- TypeScript in strict mode, React, CodeMirror 6, pdf.js (`pdfjs-dist`), KaTeX, nspell, built with Vite. Tests use Vitest. Biome lints and formats.
+- The spelling dictionaries are data in `web/dict/`, bundled by Vite and embedded with the rest of `web/dist`. `en_US.aff` and `en_US.dic` are SCOWL's US English Hunspell dictionary at a size larger than SCOWL's default of 60 [NEEDS CLARIFICATION: `en_US-large` (size 70) or `en_US-huge` (size 80), chosen by measuring each one's size, load time, and the real typos it accepts on the reference manuscript], kept with SCOWL's licence. `scientific.dic` is Revisions' own list of scientific words, one per line, seeded with the legitimate words the reference manuscript is flagged for [8, Q7].
 - End-to-end tests use Playwright with the installed Chrome channel against the real binary.
 - Git and TeX are external programs run as child processes. Revisions links no Git or TeX library.
 
@@ -35,6 +36,7 @@ internal/host/        Host interface; internal/host/github; internal/host/github
 internal/settings/    user settings and token storage
 internal/update/      latest-release check, download, checksum, and replacing the program
 web/                  package.json, Vite and Playwright config, embed.go (embeds web/dist)
+web/dict/             spelling dictionaries: SCOWL's US English Hunspell files and licence, scientific.dic
 web/src/core/         pure TypeScript domain logic
 web/src/ui/           React UI
 web/src/api/          typed client for the HTTP contract
@@ -104,11 +106,12 @@ Names and semantics here are binding. An agent that must change the contract cha
 
 | Method and path | Result |
 |---|---|
-| `GET R/project` | `{entry, entryCandidates, entryFromConfig, engine, files: [{path, kind, size}]}`. `kind` is `text`, `image`, or `other`. `entry` is `""` when there is nothing to build. |
+| `GET R/project` | `{entry, entryCandidates, entryFromConfig, engine, words, files: [{path, kind, size}]}`. `kind` is `text`, `image`, or `other`. `entry` is `""` when there is nothing to build. `words` is the `words` list of `.revisions.toml` in file order, or `[]`. |
 | `PUT R/entry` | Body `{path}`. Stores the chosen entry file in local state, not in the repository. Returns the project, as `GET R/project` does. Error: 400 `bad_entry` when the path is not one of `entryCandidates`. |
 | `GET R/state` | One poll target: `{hashes: {<path>: <sha256>}, tree, build: {state, pdfVersion, stale}, git: {head, branch, dirty, unsent, behind}}`. `tree` is a hash of the path and kind of every file in `R/project`'s `files`: it changes when a file is added or removed, not when one is edited, and the UI then reloads the project. `hashes` covers text files up to 2 MiB; the server reads a file again only when its size or modification time changed, or its modification time is less than 2 s older than its last read, so a change that keeps both is not reported (a save still compares the bytes on disk). The first poll of a clone refreshes Git's index. `branch` is null on a detached HEAD. `dirty` counts untracked files. `unsent` and `behind` are those of `R/git/status`, so `behind` is as of the last fetch and is 0 on a detached HEAD and without an upstream. |
 | `GET R/file?path=` | Raw bytes. `X-Revisions-Hash` holds the SHA-256 of the bytes and is also the `ETag`; a matching `If-None-Match` answers 304. Errors: 400 `bad_path`, 404 `not_found`. |
 | `PUT R/file?path=` | Body `{baseHash, text}`. `{hash, written}`. Errors: 400 `bad_path`, 404 `not_found`, 409 `detached` on a detached HEAD, where the clone shows a snapshot that is never changed, 409 `stale` with the current `hash`, 422 `not_utf8`. A save never creates a file. |
+| `POST R/words` | Body `{word}`. Adds the word to the `words` list of `.revisions.toml`, as described under The words list below, creating the file when the repository has none, and answers `{words}`. A word already listed changes nothing. Errors: 400 `bad_word` when the word is empty, is longer than 100 characters, or holds white space, `"`, `\`, or a control character; 400 `bad_path` when `.revisions.toml` is a symbolic link or not a regular file; 409 `detached`; 422 `not_utf8`; 422 `bad_config` when `words` is present but is not an array of strings at the top level of the file. |
 | `POST R/reveal` | Opens the clone's folder in the system file manager (`open`, `xdg-open`, or `rundll32 url.dll,FileProtocolHandler`) and answers 204 without waiting for it. Error: 500 `open_failed` when the program cannot be started. |
 | `GET R/remove/preview` | `{path, linked, files, commits, fingerprint}` for removing the clone from this computer. For a linked folder, `files` and `commits` are empty, because unlinking deletes nothing. Otherwise `files` is that of `R/git/status` and `commits` lists the commits reachable from HEAD or a local branch and from no remote-tracking branch or pull-request reference (`git log HEAD --branches --not --remotes --glob=refs/pull/*`), in the shape of the log's commits. `fingerprint` is a hash of all four. Error: 409 `not_removable` when the clone's folder, with symbolic links resolved, is not `<home>/<host>/<owner>/<name>`. |
 | `POST R/remove` | Body `{fingerprint}`, that of the preview the user confirmed. While saves wait, recomputes the preview and answers 409 `changed` when its fingerprint differs, removing nothing. Otherwise cancels a running build, deletes the repository's build output, and either removes the entry from `links.json` or deletes the clone's folder. Answers 204. GitHub is never changed. Errors: those of the preview and 400 `bad_request` without a fingerprint. |
@@ -120,6 +123,12 @@ Names and semantics here are binding. An agent that must change the contract cha
 `entryCandidates` holds the tracked `.tex` files with an uncommented `\documentclass`, sorted by path. An entry file, detected or configured, must have a name without a backtick, `$`, `"`, `\`, `%`, or control character; `latexmk` passes the name to a shell inside double quotes, where those would run a command, end the quoting, or expand a variable. When `.revisions.toml` names an entry, `entryFromConfig` is true and `entryCandidates` is empty; `entry` is then `""` if that file cannot be used. Otherwise `entry` is the user's stored choice while it is still a candidate, and the first candidate if not.
 
 A file is served as `text/plain; charset=utf-8` when its kind is `text`, as its own type when it is a PNG, JPEG, GIF, or PDF, and as `application/octet-stream` otherwise.
+
+#### The words list
+
+The words a user adds to the spell checker's dictionary live in `.revisions.toml` as `words`, a top-level array of strings [8, Q1]. The server's reader of the file otherwise takes only `key = "string"` lines. It reads `words` as basic or literal strings, on one line or several, allowing `#` comments and a trailing comma. Outside these two forms the file is not parsed, so Revisions needs no TOML library.
+
+`POST R/words` keeps the list one word per line, ordered by each word's lower-case form and then by code point. It inserts the line `  "<word>",` before the first listed word that sorts after the new one, or after the last, and keeps every other byte. A `words` array not written one word per line is first rewritten that way, from its key to its closing bracket. A file with no `words` key gets the lines `words = [`, the word's line, and `]` before its first table header, or at its end, after a line break when its last line has none. A repository without `.revisions.toml` gets a file holding only those lines. New line breaks take the file's majority line ending. The write follows step 5 of Byte-preserving saves under the file's lock, and, like a save, waits while a Git operation that changes the working copy or HEAD runs. `POST R/words` is the only request that creates a file.
 
 #### Path containment
 
@@ -245,6 +254,9 @@ Compilation is a trusted-local operation. Disabling shell escape and `latexmkrc`
 - The open file loads first. Every other `.tex` and `.bib` text file then loads in parallel, so labels and citation keys resolve across files without a build; their status re-renders when the files arrive.
 - Core's `definedMacros` replays the macro definitions of the open file's document, which is the entry file when that includes the open file and otherwise the open file alone, in the order TeX reads them, so a later definition wins. Definitions inside a group or a command's argument are skipped, as are bodies over 10 000 characters. `buildPlan` gives each formula the macros it uses, directly or through other macros, as KaTeX's `macros` option (`mathMacros`); a formula whose macros refer to themselves or would expand past 20 000 characters gets none and fails as an unknown macro does. A use of a parameter-free macro whose body is plain text becomes a `value` widget in prose and table cells. Definitions in the body are left undecorated.
 - KaTeX runs once per distinct formula and set of macro definitions it uses, so a changed definition redraws only the formulas that use it, and figures are rasterised once per path; a widget scrolled back into view reuses that output. Widgets compare equal when their data is equal, so a re-plan with nothing changed keeps every widget's DOM. CodeMirror draws only about 1000 px beyond the visible area and offers no supported setting to draw more, so the cost of drawing a new line is what keeps scrolling smooth.
+- Spell checking is an extension added beside `richView`, so it exists only in Rich mode. `buildPlan` also returns `prose`, the sorted source ranges whose text is checked. Core's `spellingWords(text, prose)` splits them into words with `Intl.Segmenter`, keeping a word whole across `\-` and splitting it at hyphens. The arguments of these commands are not prose: `bibliographystyle`, `pagestyle`, `thispagestyle`, `pagenumbering`, `setcounter`, `addtocounter`, `stepcounter`, `newcounter`, `setlength`, `addtolength`, `vspace`, `hspace`, `linespread`, `fontsize`, `color`, `nocite`, siunitx's `SI`, `si`, `num`, `qty`, `unit`, and `ang`, the definitions `definedMacros` reads, `newenvironment`, and `renewenvironment`. Only the first argument of `textcolor` and `colorbox`, and the first two of `fcolorbox`, are not prose. Core's `bibNames(text)` returns the words of the `author` and `editor` fields of a `.bib` file, with braces removed.
+- The UI checks each word with nspell, loaded with the dictionary and given, as personal words, `scientific.dic`, the project's `words`, the names from `bibNames`, and the words ignored in this page. It caches each word's verdict, so a re-plan checks only words it has not seen, and it computes corrections only when the menu opens. The dictionary loads after the open file shows, and nothing is underlined until it has loaded. A misspelling is a mark decoration with `aria-invalid="spelling"`, left out for the word being typed: the word that touches the cursor and that the last edit changed. Ignored words are held in memory only. When the hash of `.revisions.toml` in `R/state` changes, the UI reloads the project, which carries `words`.
+- The spelling menu is a CodeMirror tooltip, opened by Mod-. or by a `contextmenu` event on a misspelling, which then cancels the browser's menu. A correction is dispatched as a user edit, so the tracked-change filter sees it. The count is a button over the editor's bottom-right corner. Next and Previous move the selection onto a misspelling, which reveals a table's source when the misspelling lies in one. Whether underlines show is kept in `localStorage` as `revisions.spelling`.
 
 ### Updates
 
@@ -287,9 +299,15 @@ The programs are not signed by a developer. `curl` does not set the `com.apple.q
 
 **A LaTeX parsing library.** Available parsers build a full syntax tree and are not designed to tolerate half-typed input on every keystroke. The inline view needs only a shallow structure with exact offsets.
 
+**Hunspell compiled to WebAssembly in a worker**, as Overleaf does. The Content-Security-Policy would need `'wasm-unsafe-eval'`. nspell needs no change to the policy, and it can move into a worker, which the policy already allows, if checking on the page proves slow on a full article [8].
+
+**Editing `.revisions.toml` from the browser with `PUT R/file`.** A save never creates a file, and the server already reads `.revisions.toml`, so the file keeps one reader, in Go.
+
+**A TOML library.** The server depends only on the standard library and go-keyring, and one array of strings does not justify a third dependency.
+
 ## Unresolved questions
 
-None.
+- [NEEDS CLARIFICATION: Which larger SCOWL dictionary, `en_US-large` (size 70) or `en_US-huge` (size 80), to ship, after measuring each one's size, load time, and the real typos it accepts on the reference manuscript.]
 
 ## Sources
 
@@ -300,3 +318,4 @@ None.
 - [5] Microsoft, about_Execution_Policies (PowerShell 5.1): `Invoke-WebRequest` and `Invoke-RestMethod` may not add the Mark of the Web. https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_execution_policies?view=powershell-5.1
 - [6] GitHub REST API, "Get the latest release": the most recent non-prerelease, non-draft release. https://docs.github.com/en/rest/releases/releases#get-the-latest-release
 - [7] Owner's approved auth recovery plan, 2026-11-13, and GitHub's OAuth App expiring-token/device-flow renewal contract: https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps#expiring-access-tokens.
+- [8] `notes/grill-spell-check-01.md`. Spell-check research and interview, 2026-12-04 to 2026-12-05. Q numbers refer to its questions.

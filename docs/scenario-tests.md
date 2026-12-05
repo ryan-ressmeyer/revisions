@@ -89,6 +89,23 @@ Every Scenario in `specs/overview.md` and then `specs/git-workflow.md`, grouped 
 | Clean reading view | `web/src/core/latex/plan.test.ts: "Markup hidden: inserted text reads plainly and deleted text, old text and notes are hidden"`; `web/src/core/changes/guard.test.ts: "guardEdit with markup hidden"`; `web/e2e/rich.spec.ts: "Markup off: a clean reading view that hides deletions and comments and changes no bytes"` |
 | Tracked edit with markup hidden | `web/e2e/rich.spec.ts: "Markup off: a clean reading view that hides deletions and comments and changes no bytes"` |
 
+## Spell check in the inline view
+
+| Scenario | Test |
+|---|---|
+| Misspelled word | pending |
+| LaTeX is not prose | pending |
+| Word being typed | pending |
+| Tracked correction | pending |
+| Add to dictionary | pending |
+| Add keeps the file | pending |
+| A co-author's words | pending |
+| Ignore a word | pending |
+| Names from the bibliography | pending |
+| Next misspelling | pending |
+| Hide underlines | pending |
+| Spelling on a snapshot | pending |
+
 ## Colour scheme
 
 | Scenario | Test |
