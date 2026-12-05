@@ -8,6 +8,7 @@ import {
 	revealSelection,
 } from "./plan";
 import { buildIndex, definedMacros, type SourceFile } from "./project";
+import { spellingWords } from "./spelling";
 
 const bib: SourceFile = { path: "refs.bib", text: "@article{a,\n}" };
 
@@ -1266,5 +1267,23 @@ describe("tolerance", () => {
 		);
 		// The target is well under 50 ms; the bound is loose for slow CI.
 		expect(median).toBeLessThan(150);
+	});
+
+	test("a 200 KB document splits into spelling words quickly", () => {
+		const main = fixture("main.tex");
+		const text = main.repeat(Math.ceil(200_000 / main.length));
+		const prose = [{ from: 0, to: text.length }];
+		const times: number[] = [];
+		for (let n = 0; n < 12; n++) {
+			const t0 = performance.now();
+			spellingWords(text, prose);
+			times.push(performance.now() - t0);
+		}
+		const median = times.sort((a, b) => a - b)[6] ?? Number.POSITIVE_INFINITY;
+		console.log(
+			`spellingWords, ${text.length} chars: median ${median.toFixed(1)} ms`,
+		);
+		// It runs on every edit: the target is about 10 ms, loose for slow CI.
+		expect(median).toBeLessThan(30);
 	});
 });

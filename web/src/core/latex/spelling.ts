@@ -12,9 +12,9 @@ export interface SpellingWord extends Range {
 	base?: string;
 }
 
-const segmenter = new Intl.Segmenter("en", { granularity: "word" });
 // A run of letters and digits joined by single apostrophes. U+00AD stands in
-// for each character of a `\-`; segmenters read it as part of the word.
+// for each character of a `\-`. A regular expression is used rather than
+// `Intl.Segmenter`, which gives the same English words about 9 times slower.
 const wordPattern =
 	/[\p{L}\p{M}\p{N}\u00ad]+(?:['’][\p{L}\p{M}\p{N}\u00ad]+)*/gu;
 const possessive = /^(.+)['’][sS]$/;
@@ -49,18 +49,15 @@ export function spellingWords(
 
 function words(text: string, run: Range, out: SpellingWord[]): void {
 	const s = text.slice(run.from, run.to).replaceAll("\\-", "\u00ad\u00ad");
-	for (const seg of segmenter.segment(s)) {
-		if (!seg.isWordLike) continue;
-		for (const m of seg.segment.matchAll(wordPattern)) {
-			const word = m[0].replaceAll("\u00ad", "");
-			const at = seg.index + m.index;
-			if (!/\p{L}/u.test(word)) continue;
-			if (word === "s" && /['’]/.test(s[at - 1] ?? "")) continue;
-			const from = run.from + at;
-			const w: SpellingWord = { from, to: from + m[0].length, text: word };
-			const base = possessive.exec(word)?.[1];
-			if (base) w.base = base;
-			out.push(w);
-		}
+	for (const m of s.matchAll(wordPattern)) {
+		const word = m[0].replaceAll("\u00ad", "");
+		const at = m.index;
+		if (!/\p{L}/u.test(word)) continue;
+		if (word === "s" && /['’]/.test(s[at - 1] ?? "")) continue;
+		const from = run.from + at;
+		const w: SpellingWord = { from, to: from + m[0].length, text: word };
+		const base = possessive.exec(word)?.[1];
+		if (base) w.base = base;
+		out.push(w);
 	}
 }
