@@ -47,3 +47,24 @@ test("corrections put a swap of two letters first, five at most", () => {
 	expect(english.suggest("teh").slice(0, 2)).toContain("the");
 	expect(english.suggest("teh")).toHaveLength(5);
 });
+
+test("Revisions' scientific words take the endings of their model word, the case rule, and figure panel labels", () => {
+	expectWords(
+		english,
+		[
+			"microsaccades",
+			"MICROSACCADES",
+			"Fixational",
+			"intersaccadic",
+			"stixels",
+			"LGN",
+			"SciPy",
+			"SCIPY",
+			"mV",
+			"2C",
+			"2c",
+			"S1",
+		],
+		["lgn", "Scipy", "10A", "obsevered"],
+	);
+});
