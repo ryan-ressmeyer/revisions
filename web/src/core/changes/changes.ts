@@ -138,6 +138,27 @@ export function resolveComment(change: Change): Edit[] {
 }
 
 /**
+ * Edits that put `comment`, as typed by a user, in place of a comment's
+ * text: the `comment=` value of a `\highlight`, or the note of a `\comment`,
+ * written as {@link addComment} writes it. LaTeX in a hand-written comment is
+ * kept as the characters {@link unescapeComment} shows. No edits when the
+ * text is what the comment already shows, or for other kinds of change.
+ */
+export function editComment(
+	text: string,
+	change: Change,
+	comment: string,
+): Edit[] {
+	const note = change.kind === "comment" && !change.commentAt;
+	const at = note ? change.text : change.commentAt;
+	if (!at) return [];
+	const old = note ? text.slice(at.from, at.to) : (change.comment ?? "");
+	if (unescapeComment(old) === comment) return [];
+	const insert = escapeComment(comment);
+	return [{ ...at, insert: note ? insert : `{${insert}}` }];
+}
+
+/**
  * Edits that accept one tracked change: `\added` keeps its text, `\deleted`
  * is removed with its text, `\replaced` keeps its new text. Kept text is
  * untouched, nested markup included. No edits for comments.

@@ -651,6 +651,79 @@ test.describe("comments", () => {
 		await item.getByRole("button", { name: "Resolve" }).click();
 		await expect.poll(() => onDisk(server)).toBe(original);
 	});
+
+	test("Show the comment at the cursor: its entry scrolls into view, and the panel still scrolls freely", async ({
+		page,
+		server,
+	}) => {
+		const words = ["Small", "persist", "fixation", "retinal", "image", "many"];
+		words.push("photoreceptor", "widths", "measured", "neurons", "lateral");
+		words.push("geniculate", "nucleus", "microsaccade", "grew", "contrast");
+		const start = original.indexOf("\\begin{abstract}");
+		const end = original.indexOf("\\end{abstract}");
+		let abstract = original.slice(start, end);
+		for (const [i, w] of words.entries())
+			abstract = abstract.replace(
+				w,
+				`\\highlight[id=AB, comment={Note ${i}}]{${w}}`,
+			);
+		const text = (
+			original.slice(0, start) +
+			abstract +
+			original.slice(end)
+		).replace(
+			"never still",
+			"\\highlight[id=AB, comment={Too strong?}]{never still}",
+		);
+		await openPaper(page);
+		await seed(page, server, text, "never still");
+		const item = review(page)
+			.getByRole("listitem")
+			.filter({ hasText: "Too strong?" });
+		await expect(item).toHaveCount(1);
+		await expect(item).not.toBeInViewport();
+		await editor(page).getByText("never still").click();
+		await expect(item).toHaveAttribute("aria-current", "true");
+		await expect(item).toBeInViewport();
+		await review(page).hover();
+		await page.mouse.wheel(0, -5000);
+		await expect(item).not.toBeInViewport();
+	});
+
+	test("Edit comment: the comment's text changes in the source, Escape keeps it, and one Undo brings it back", async ({
+		page,
+		server,
+	}) => {
+		const text = original.replace(
+			"never still",
+			"\\highlight[id=AB, comment={Too strong?}]{never still}",
+		);
+		await openPaper(page);
+		await seed(page, server, text, "never still");
+		const item = review(page).getByRole("listitem").filter({ hasText: "AB" });
+		const box = item.getByRole("textbox", { name: "Comment" });
+		await item.getByText("Too strong?").dblclick();
+		await expect(box).toHaveValue("Too strong?");
+		await box.fill("Changed");
+		await box.press("Escape");
+		await expect(box).toHaveCount(0);
+		await expect(item).toContainText("Too strong?");
+		await item.getByRole("button", { name: "Edit" }).click();
+		await box.fill("Too strong? Say 50% {often}.");
+		await item.getByRole("button", { name: "Save" }).click();
+		await expect
+			.poll(() => onDisk(server))
+			.toBe(
+				original.replace(
+					"never still",
+					"\\highlight[id=AB, comment={Too strong? Say 50\\% \\{often\\}.}]{never still}",
+				),
+			);
+		await expect(item).toContainText("Say 50% {often}.");
+		await editor(page).click();
+		await page.keyboard.press("Control+z");
+		await expect.poll(() => onDisk(server)).toBe(text);
+	});
 });
 
 const tracked = original.replace(

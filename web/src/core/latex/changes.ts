@@ -19,6 +19,8 @@ export interface Change extends Range {
 	author?: string;
 	/** The `comment=` option, without its outer braces. */
 	comment?: string;
+	/** Where the `comment=` value sits in the source, outer braces included. */
+	commentAt?: Range;
 	/** The `[…]` argument including its brackets, when present. */
 	options?: Range;
 	/**
@@ -60,24 +62,29 @@ export function changeOf(text: string, cmd: Command): Change | undefined {
 	if (opt && !opt.closed) return undefined;
 	if (!first?.closed) return undefined;
 	if (cmd.name === "replaced" && !second?.closed) return undefined;
-	const options = opt
-		? keyValues(text.slice(opt.from + 1, opt.to - 1))
-		: undefined;
+	const options = opt ? keyValues(text, opt.from + 1, opt.to - 1) : undefined;
 	return {
 		kind: cmd.name as ChangeKind,
 		from: cmd.from,
 		to: cmd.to,
-		author: options?.get("id"),
-		comment: options?.get("comment"),
+		author: options?.get("id")?.value,
+		comment: options?.get("comment")?.value,
+		commentAt: options?.get("comment")?.at,
 		options: opt && { from: opt.from, to: opt.to },
 		text: { from: first.from + 1, to: first.to - 1 },
 		old: second && { from: second.from + 1, to: second.to - 1 },
 	};
 }
 
-// `key=value, key={value, with commas}` split at top-level commas.
-function keyValues(source: string): Map<string, string> {
-	const out = new Map<string, string>();
+// `key=value, key={value, with commas}` in `text` from `from` to `to`, split
+// at top-level commas. `at` is where the value sits, outer braces included.
+function keyValues(
+	text: string,
+	from: number,
+	to: number,
+): Map<string, { value: string; at: Range }> {
+	const source = text.slice(from, to);
+	const out = new Map<string, { value: string; at: Range }>();
 	let level = 0;
 	let start = 0;
 	for (let i = 0; i <= source.length; i++) {
@@ -87,12 +94,15 @@ function keyValues(source: string): Map<string, string> {
 		else if (c === "}") level--;
 		else if (i >= source.length || (c === "," && level === 0)) {
 			const item = source.slice(start, i);
-			start = i + 1;
 			const eq = item.indexOf("=");
+			const raw = item.slice(eq + 1);
+			const at = from + start + eq + 1 + raw.length - raw.trimStart().length;
+			start = i + 1;
 			if (eq < 0) continue;
-			let value = item.slice(eq + 1).trim();
+			let value = raw.trim();
+			const span = { from: at, to: at + value.length };
 			if (wrapped(value)) value = value.slice(1, -1);
-			out.set(item.slice(0, eq).trim(), value);
+			out.set(item.slice(0, eq).trim(), { value, at: span });
 		}
 	}
 	return out;

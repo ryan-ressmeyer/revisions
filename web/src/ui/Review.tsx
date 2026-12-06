@@ -14,6 +14,7 @@ import {
 	acceptAll,
 	acceptChange,
 	type Edit,
+	editComment,
 	rejectAll,
 	rejectChange,
 	resolveComment,
@@ -95,11 +96,22 @@ export function ReviewPanel({
 	view: () => EditorView | null;
 }) {
 	const state = useEditorState(store);
-	if (!state) return null;
+	const list = useRef<HTMLUListElement>(null);
+	// The `from` of the comment whose text is being edited.
+	const [editing, setEditing] = useState<number | null>(null);
+	const head = state?.selection.main.head;
+	// Each cursor move brings the change at the cursor into view; between
+	// moves the panel scrolls freely.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: runs on head moves
+	useEffect(() => {
+		list.current
+			?.querySelector(".current")
+			?.scrollIntoView({ block: "nearest" });
+	}, [head]);
+	if (!state || head === undefined) return null;
 	const changes = changesIn(state);
 	if (!(open ?? changes.length > 0)) return null;
 	const doc = state.doc;
-	const head = state.selection.main.head;
 	const current = changes.findLast((c) => c.from <= head && head <= c.to);
 	const anyTracked = changes.some(tracked);
 	const colour = authorColours(changes);
@@ -148,10 +160,17 @@ export function ReviewPanel({
 					Comment, or turn on Track changes.
 				</p>
 			) : (
-				<ul>
+				<ul ref={list}>
 					{changes.map((c) => {
 						const text = doc.sliceString(c.text.from, c.text.to);
 						const old = c.old && doc.sliceString(c.old.from, c.old.to);
+						const note = c.comment === undefined && c.kind === "comment";
+						const shown =
+							c.comment !== undefined
+								? unescapeComment(c.comment)
+								: note
+									? unescapeComment(text)
+									: undefined;
 						return (
 							<li
 								key={`${c.from}-${c.kind}`}
@@ -188,42 +207,117 @@ export function ReviewPanel({
 										<q>{snippet(text)}</q>
 									)}
 								</button>
-								{c.comment !== undefined && (
-									<p className="review-comment">{unescapeComment(c.comment)}</p>
+								{shown !== undefined && editing === c.from ? (
+									<CommentEditor
+										initial={shown}
+										onSave={(comment) => {
+											apply(editComment(doc.toString(), c, comment));
+											setEditing(null);
+										}}
+										onCancel={() => setEditing(null)}
+									/>
+								) : (
+									<>
+										{c.comment !== undefined && (
+											<p
+												className="review-comment"
+												onDoubleClick={() => setEditing(c.from)}
+											>
+												{shown}
+											</p>
+										)}
+										<div className="row">
+											{shown !== undefined && (
+												<button
+													type="button"
+													onClick={() => setEditing(c.from)}
+												>
+													Edit
+												</button>
+											)}
+											{tracked(c) ? (
+												<>
+													<button
+														type="button"
+														onClick={() => apply(acceptChange(c))}
+													>
+														Accept
+													</button>
+													<button
+														type="button"
+														onClick={() => apply(rejectChange(c))}
+													>
+														Reject
+													</button>
+												</>
+											) : (
+												<button
+													type="button"
+													onClick={() => apply(resolveComment(c))}
+												>
+													{c.comment === undefined && c.kind === "highlight"
+														? "Remove"
+														: "Resolve"}
+												</button>
+											)}
+										</div>
+									</>
 								)}
-								<div className="row">
-									{tracked(c) ? (
-										<>
-											<button
-												type="button"
-												onClick={() => apply(acceptChange(c))}
-											>
-												Accept
-											</button>
-											<button
-												type="button"
-												onClick={() => apply(rejectChange(c))}
-											>
-												Reject
-											</button>
-										</>
-									) : (
-										<button
-											type="button"
-											onClick={() => apply(resolveComment(c))}
-										>
-											{c.comment === undefined && c.kind === "highlight"
-												? "Remove"
-												: "Resolve"}
-										</button>
-									)}
-								</div>
 							</li>
 						);
 					})}
 				</ul>
 			)}
 		</aside>
+	);
+}
+
+/** A comment's text in an editable box, in place of the text in the panel. */
+function CommentEditor({
+	initial,
+	onSave,
+	onCancel,
+}: {
+	initial: string;
+	onSave: (comment: string) => void;
+	onCancel: () => void;
+}) {
+	const [text, setText] = useState(initial);
+	const box = useRef<HTMLTextAreaElement>(null);
+	useEffect(() => {
+		const b = box.current;
+		b?.focus();
+		b?.setSelectionRange(b.value.length, b.value.length);
+	}, []);
+	return (
+		<form
+			className="review-edit"
+			onSubmit={(e) => {
+				e.preventDefault();
+				onSave(text);
+			}}
+			onKeyDown={(e) => {
+				if (e.key !== "Escape") return;
+				e.preventDefault();
+				onCancel();
+			}}
+		>
+			<textarea
+				ref={box}
+				aria-label="Comment"
+				rows={3}
+				value={text}
+				onChange={(e) => setText(e.target.value)}
+			/>
+			<div className="row">
+				<button type="submit" className="primary" disabled={!text.trim()}>
+					Save
+				</button>
+				<button type="button" onClick={onCancel}>
+					Cancel
+				</button>
+			</div>
+		</form>
 	);
 }
 

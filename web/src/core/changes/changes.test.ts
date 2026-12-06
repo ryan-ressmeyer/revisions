@@ -8,6 +8,7 @@ import {
 	addHighlight,
 	applyEdits,
 	type Edit,
+	editComment,
 	ensurePreamble,
 	escapeComment,
 	needsInlineNotes,
@@ -194,6 +195,31 @@ test("resolving a standalone \\comment removes it entirely", () => {
 	const [change] = findChanges(text);
 	if (!change) throw new Error("no change");
 	expect(applyEdits(text, resolveComment(change))).toBe("Before  after.");
+});
+
+test("Edit comment: only the comment text changes, written as a new comment is", () => {
+	const inner = "a \\added[id=AB]{b}\r\n $x$";
+	const text = `Before \\highlight[id=RR, comment={why?}, x=1]{${inner}} after.`;
+	const [change] = findChanges(text);
+	if (!change) throw new Error("no change");
+	expect(applyEdits(text, editComment(text, change, "50% {sure}\nnow"))).toBe(
+		`Before \\highlight[id=RR, comment={50\\% \\{sure\\}\\newline{}now}, x=1]{${inner}} after.`,
+	);
+});
+
+test("editing a hand-written comment or note replaces its text, and unchanged text changes nothing", () => {
+	const text =
+		"A \\highlight[comment = bare , id=RR]{b} c \\comment[id=RR]{a $x$ note} d.";
+	const [highlight, note] = findChanges(text);
+	if (!highlight || !note) throw new Error("no change");
+	expect(applyEdits(text, editComment(text, highlight, "now, two"))).toBe(
+		"A \\highlight[comment = {now, two} , id=RR]{b} c \\comment[id=RR]{a $x$ note} d.",
+	);
+	expect(applyEdits(text, editComment(text, note, "a $y$ note"))).toBe(
+		"A \\highlight[comment = bare , id=RR]{b} c \\comment[id=RR]{a \\$y\\$ note} d.",
+	);
+	expect(editComment(text, note, "a $x$ note")).toEqual([]);
+	expect(editComment(text, highlight, "bare")).toEqual([]);
 });
 
 // The blocks ensurePreamble writes, as lines: the layout block, then the
