@@ -301,6 +301,25 @@ The inline view SHALL offer a Markup toggle, on by default. With markup off, the
 - WHEN tracking is on, Markup is off, and the user replaces a word
 - THEN the source records a `\replaced` macro and the inline view shows only the new word
 
+### Requirement: Switching views keeps the place
+
+Switching between Rich text and Source, and turning Markup on or off, SHALL leave the reader looking at the same text. While the cursor is on screen, it SHALL stay at the same height in the editor, and its row SHALL be marked for a moment as Show in PDF marks the PDF. When the user has scrolled the cursor out of sight, the line at the top of the editor SHALL stay at the top instead. Afterwards the editor SHALL have the keyboard focus, so that typing goes on at the cursor [30].
+
+#### Scenario: Cursor on screen
+
+- WHEN the cursor is in view in Rich text and the user switches to Source
+- THEN the cursor is at the same height in the editor, its row is marked for a moment, and typing goes on at the cursor
+
+#### Scenario: Cursor scrolled away
+
+- WHEN the user has scrolled the cursor out of view and switches views
+- THEN the line that was at the top of the editor stays at the top
+
+#### Scenario: Markup toggle
+
+- WHEN the cursor is in view and the user turns Markup off
+- THEN the cursor is at the same height in the editor and typing goes on at the cursor
+
 ### Requirement: Spell check in the inline view
 
 The inline view SHALL underline each misspelled word of the open `.tex` file with a wavy red line and SHALL mark it as misspelled for screen readers. The raw source view SHALL show no underline, count, or spelling menu [27].
@@ -791,3 +810,4 @@ Overleaf also checks spelling in the browser with Hunspell and offers correction
 - [27] `notes/grill-spell-check-01.md`. Spell-check research and interview, 2026-12-04 to 2026-12-05, with the sources the research cites. Q numbers refer to its questions.
 - [28] The owner's request of 2026-12-05 that the review panel show the comment at the cursor without scrolling by hand, and that a comment's text be editable after it is entered; and the owner's choices of 2026-12-06 that every comment the panel shows be editable, hand-written ones included, since Git keeps every earlier version, and that leaving the edit box save it, so that it cannot stay open forgotten.
 - [29] The owner's request of 2026-12-07 that Ctrl+Enter in the new-comment box add the comment, after it was found to build the PDF instead because the build shortcut took the key first; the commit description had the same fault.
+- [30] The owner's report of 2026-12-07 that switching between Rich text and Source lost the cursor and left the view far from the text being read, so that every switch needed scrolling, and the owner's wish for a mark showing where the cursor is after a switch; and the owner's ask of the same day to check the Markup toggle and fix it the same way, after it was found to move the cursor's line about a third of the editor and lose the cursor too.

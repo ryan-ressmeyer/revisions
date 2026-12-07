@@ -58,7 +58,7 @@ import {
 import { marginNoteTrouble } from "../core/changes/notes";
 import type { SourceFile } from "../core/latex/project";
 import type { FileSync, SyncStatus } from "../core/sync/sync";
-import { Editor, goToLine } from "./Editor";
+import { Editor, goToLine, holdPlace } from "./Editor";
 import { editFilter } from "./edits";
 import { explain, isCode } from "./errors";
 import { FigureZoom } from "./FigureZoom";
@@ -267,6 +267,17 @@ export function ProjectView({
 
 	const isTex = file?.path.endsWith(".tex") ?? false;
 	const rich = mode === "rich" && isTex;
+	// The reader's place, held across a switch of view or of markup.
+	const place = useRef<(() => void) | null>(null);
+	const holdingPlace = (change: () => void) => {
+		if (view.current) place.current = holdPlace(view.current);
+		change();
+	};
+	// biome-ignore lint/correctness/useExhaustiveDependencies: runs after each switch, once Editor's own effect, which runs first, has laid the view out again.
+	useEffect(() => {
+		place.current?.();
+		place.current = null;
+	}, [rich, markup]);
 	const openCommentRef = useRef(() => {});
 	const entry = project?.entry ?? "";
 	const extensions = useMemo(() => {
@@ -1157,7 +1168,9 @@ export function ProjectView({
 										<button
 											type="button"
 											aria-pressed={mode === "rich"}
-											onClick={() => setMode("rich")}
+											onClick={() =>
+												mode !== "rich" && holdingPlace(() => setMode("rich"))
+											}
 											title="Show the text formatted, like a document"
 										>
 											Rich text
@@ -1165,7 +1178,10 @@ export function ProjectView({
 										<button
 											type="button"
 											aria-pressed={mode === "source"}
-											onClick={() => setMode("source")}
+											onClick={() =>
+												mode !== "source" &&
+												holdingPlace(() => setMode("source"))
+											}
 											title="Show every character of the LaTeX source"
 										>
 											Source
@@ -1209,7 +1225,7 @@ export function ProjectView({
 										type="button"
 										className={`toggle calm ${markup ? "on" : ""}`}
 										aria-pressed={markup}
-										onClick={() => setMarkup((on) => !on)}
+										onClick={() => holdingPlace(() => setMarkup((on) => !on))}
 										title={
 											markup
 												? "Hide comments and tracked changes to read the text as it would be with every change accepted"

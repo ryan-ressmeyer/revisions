@@ -91,6 +91,14 @@ Every Scenario in `specs/overview.md` and then `specs/git-workflow.md`, grouped 
 | Clean reading view | `web/src/core/latex/plan.test.ts: "Markup hidden: inserted text reads plainly and deleted text, old text and notes are hidden"`; `web/src/core/changes/guard.test.ts: "guardEdit with markup hidden"`; `web/e2e/rich.spec.ts: "Markup off: a clean reading view that hides deletions and comments and changes no bytes"` |
 | Tracked edit with markup hidden | `web/e2e/rich.spec.ts: "Markup off: a clean reading view that hides deletions and comments and changes no bytes"` |
 
+## Switching views keeps the place
+
+| Scenario | Test |
+|---|---|
+| Cursor on screen | `web/e2e/rich.spec.ts: "Switch views: the cursor keeps its height, its row is marked, and typing goes on there"` |
+| Cursor scrolled away | `web/e2e/rich.spec.ts: "Switch views with the cursor scrolled away: the line at the top stays at the top"` |
+| Markup toggle | `web/e2e/rich.spec.ts: "Markup toggle: the cursor keeps its height and typing goes on there"` |
+
 ## Spell check in the inline view
 
 | Scenario | Test |

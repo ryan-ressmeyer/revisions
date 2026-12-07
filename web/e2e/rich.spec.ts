@@ -1091,3 +1091,142 @@ test("Large manuscript: a quiet poll redraws nothing, and scrolling stays quick"
 	});
 	expect(slowest).toBeLessThan(1000);
 });
+
+/**
+ * Sixty parts, each with prose over several source lines, a deleted passage,
+ * a comment, and an equation: long enough to scroll, and laid out very
+ * differently in Rich text, in Source, and with Markup off.
+ */
+function partsManuscript(): string {
+	const lines = [
+		"\\documentclass{article}",
+		"\\usepackage{changes}",
+		"\\begin{document}",
+		"",
+	];
+	for (let i = 1; i <= 60; i++)
+		lines.push(
+			`\\section{Part ${i}}`,
+			"",
+			`Paragraph ${i} opens with marker${i} and runs on across several`,
+			"source lines, which the inline view joins into one paragraph.",
+			"\\deleted[id=AB]{An author struck out this passage, which runs on long enough to wrap and take real height while markup shows.}",
+			"\\highlight[id=AB, comment={Is this right?}]{The text goes on.}",
+			"",
+			"\\begin{equation}",
+			`  E_{${i}} = \\int_0^1 f(x)\\,dx`,
+			"\\end{equation}",
+			"",
+		);
+	lines.push("\\end{document}", "");
+	return lines.join("\n");
+}
+
+/** The cursor's height on screen, or null while it is not drawn. */
+const cursorAt = async (page: Page) =>
+	(await page.locator(".cm-cursor-primary").boundingBox())?.y ?? null;
+
+/** The height on screen of the first `text` the editor shows, or null. */
+const textAt = (page: Page, text: string) =>
+	page.locator(".cm-content").evaluate((content, text) => {
+		const walk = document.createTreeWalker(content, NodeFilter.SHOW_TEXT);
+		for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+			const at = n.textContent?.indexOf(text) ?? -1;
+			if (at < 0) continue;
+			const range = document.createRange();
+			range.setStart(n, at);
+			range.setEnd(n, at + text.length);
+			return range.getBoundingClientRect().top;
+		}
+		return null;
+	}, text);
+
+/** Expects `height` to come back to `y`, give or take `slack` pixels. */
+const expectNear = (
+	height: () => Promise<number | null>,
+	y: number,
+	slack = 2,
+) =>
+	expect
+		.poll(async () =>
+			Math.abs(((await height()) ?? Number.POSITIVE_INFINITY) - y),
+		)
+		.toBeLessThanOrEqual(slack);
+
+test.describe("switching views keeps the place", () => {
+	test("Switch views: the cursor keeps its height, its row is marked, and typing goes on there", async ({
+		page,
+		server,
+	}) => {
+		await openPaper(page);
+		await seed(page, server, partsManuscript(), "marker1 ");
+		await select(page, "marker40 and");
+		await page.keyboard.press("ArrowRight");
+		const y = (await cursorAt(page)) as number;
+		expect(y).not.toBeNull();
+		for (const name of ["Source", "Rich text", "Source"]) {
+			await page.getByRole("button", { name, exact: true }).click();
+			await expectNear(() => cursorAt(page), y);
+			await expect(editor(page)).toBeFocused();
+			const band = await page.locator(".place-mark").boundingBox();
+			expect(band).not.toBeNull();
+			expect(band?.y).toBeLessThanOrEqual(y + 1);
+			expect((band?.y ?? 0) + (band?.height ?? 0)).toBeGreaterThan(y);
+			// It spans the text, not just the left edge.
+			const text = await page.locator(".cm-content").boundingBox();
+			expect(band?.x).toBeLessThanOrEqual(text?.x ?? 0);
+			expect((band?.x ?? 0) + (band?.width ?? 0)).toBeGreaterThanOrEqual(
+				(text?.x ?? 0) + (text?.width ?? 0) - 1,
+			);
+		}
+		await page.keyboard.type("X");
+		await expect.poll(() => onDisk(server)).toContain("marker40 andX runs");
+	});
+
+	test("Switch views with the cursor scrolled away: the line at the top stays at the top", async ({
+		page,
+		server,
+	}) => {
+		await openPaper(page);
+		await seed(page, server, partsManuscript(), "marker1 ");
+		await select(page, "marker10 and");
+		// Scroll the cursor away, then bring marker30's line to the top.
+		const scroller = page.locator(".cm-scroller");
+		await scroller.hover();
+		for (let i = 0; i < 80 && (await textAt(page, "marker30")) === null; i++)
+			await page.mouse.wheel(0, 250);
+		const top = (await scroller.boundingBox())?.y ?? 0;
+		await page.mouse.wheel(
+			0,
+			((await textAt(page, "marker30")) ?? 0) - top - 4,
+		);
+		await expectNear(() => textAt(page, "marker30"), top + 4, 4);
+		const y = (await textAt(page, "marker30")) as number;
+		await page.getByRole("button", { name: "Source", exact: true }).click();
+		// The line at the top edge is held; lines differ in height between the
+		// views, so the text below it may move by less than a line.
+		await expectNear(() => textAt(page, "marker30"), y, 24);
+		await expect(editor(page)).toBeFocused();
+	});
+
+	test("Markup toggle: the cursor keeps its height and typing goes on there", async ({
+		page,
+		server,
+	}) => {
+		await openPaper(page);
+		await seed(page, server, partsManuscript(), "marker1 ");
+		await select(page, "marker40 and");
+		await page.keyboard.press("ArrowRight");
+		const y = (await cursorAt(page)) as number;
+		expect(y).not.toBeNull();
+		const markup = page.getByRole("button", { name: "Markup" });
+		for (const pressed of ["false", "true"]) {
+			await markup.click();
+			await expect(markup).toHaveAttribute("aria-pressed", pressed);
+			await expectNear(() => cursorAt(page), y);
+			await expect(editor(page)).toBeFocused();
+		}
+		await page.keyboard.type("X");
+		await expect.poll(() => onDisk(server)).toContain("marker40 andX runs");
+	});
+});

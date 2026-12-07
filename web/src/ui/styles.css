@@ -1080,7 +1080,10 @@ dialog::backdrop {
 	height: 100%;
 }
 
-.pdf-highlight {
+/* Show in PDF's mark, and the editor's mark on the cursor's row after a
+   switch of view or markup. */
+.pdf-highlight,
+.editor .place-mark {
 	position: absolute;
 	border-radius: 3px;
 	background: rgb(255 196 0 / 30%);
