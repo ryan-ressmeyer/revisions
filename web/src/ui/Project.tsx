@@ -689,7 +689,8 @@ export function ProjectView({
 		await runBuild();
 	};
 
-	// Mod-Enter and Mod-S build. Captured before CodeMirror sees them.
+	// Mod-Enter and Mod-S build. Captured before CodeMirror sees them. In a
+	// text box Mod-Enter is the box's own, such as adding a comment.
 	const buildRef = useRef(runBuild);
 	buildRef.current = runBuild;
 	useEffect(() => {
@@ -697,6 +698,8 @@ export function ProjectView({
 			if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey)
 				return;
 			if (event.key !== "Enter" && event.key.toLowerCase() !== "s") return;
+			if (event.key === "Enter" && event.target instanceof HTMLTextAreaElement)
+				return;
 			event.preventDefault();
 			event.stopPropagation();
 			buildRef.current();

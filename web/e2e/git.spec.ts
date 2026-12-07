@@ -252,7 +252,12 @@ test("Commit: every change is in the commit, which becomes the newest in the gra
 		p.locator(".diff-add").filter({ hasText: "% a note for the panel" }),
 	).toBeVisible();
 
-	await commit(page, "Add a note");
+	// Ctrl+Enter in the description commits, and does not build.
+	await p.getByLabel("Describe your changes").fill("Add a note");
+	await p.getByLabel("Describe your changes").press("Control+Enter");
+	await expect(history(page).getByRole("listitem").first()).toContainText(
+		"Add a note",
+	);
 	expect(git(server.paper, "log", "-1", "--format=%s")).toBe("Add a note");
 	expect(git(server.paper, "status", "--porcelain")).toBe("");
 	expect(

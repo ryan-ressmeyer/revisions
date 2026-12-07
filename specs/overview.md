@@ -453,7 +453,7 @@ Revisions SHALL offer Quit Revisions in Settings, because the installed app has 
 
 ### Requirement: Explicit PDF builds
 
-Revisions SHALL compile only when the user presses the build button or shortcut. It SHALL show an out-of-date warning while the PDF lags the source. A failed build SHALL keep the last good PDF visible and show the error. The log of the build that made the PDF on screen SHALL stay available after later failed builds [8]. A build after one that failed, timed out, or was cancelled SHALL compile again from the start, so that it shows the real error again when nothing changed and succeeds once the source is fixed, with no cache to clear by hand [11]. The `changes` package draws a comment as a margin note, which LaTeX cannot place in some parts of a document. When a build fails with `Float(s) lost` or `Not in outer par mode` and the document contains comments, the failure SHALL explain in plain language that a comment sits where LaTeX cannot place a margin note, giving as examples the abstract of some journal templates, a caption, a footnote, a table, and a boxed area. It SHALL also name each comment found in such a place, with a link that opens it [11]. When the main document's preamble lacks the block that draws such comments inline, or holds a changed copy of it, the failure SHALL offer one action that shows Revisions' preamble lines, other than an author line, and on approval adds or repairs them as an ordinary edit, shown in Changes & history like any other, and builds again [12, 22].
+Revisions SHALL compile only when the user presses the build button or shortcut. The shortcut is Ctrl+Enter, or ⌘+Enter on macOS, and SHALL NOT build while the cursor is in a text box: there it SHALL add a new comment, save a comment being edited, or commit with the commit description, and do nothing in other boxes [29]. It SHALL show an out-of-date warning while the PDF lags the source. A failed build SHALL keep the last good PDF visible and show the error. The log of the build that made the PDF on screen SHALL stay available after later failed builds [8]. A build after one that failed, timed out, or was cancelled SHALL compile again from the start, so that it shows the real error again when nothing changed and succeeds once the source is fixed, with no cache to clear by hand [11]. The `changes` package draws a comment as a margin note, which LaTeX cannot place in some parts of a document. When a build fails with `Float(s) lost` or `Not in outer par mode` and the document contains comments, the failure SHALL explain in plain language that a comment sits where LaTeX cannot place a margin note, giving as examples the abstract of some journal templates, a caption, a footnote, a table, and a boxed area. It SHALL also name each comment found in such a place, with a link that opens it [11]. When the main document's preamble lacks the block that draws such comments inline, or holds a changed copy of it, the failure SHALL offer one action that shows Revisions' preamble lines, other than an author line, and on approval adds or repairs them as an ordinary edit, shown in Changes & history like any other, and builds again [12, 22].
 
 #### Scenario: Edit after build
 
@@ -489,6 +489,11 @@ Revisions SHALL compile only when the user presses the build button or shortcut.
 
 - WHEN a build fails with `Float(s) lost` because a comment sits in a figure of a manuscript that loads `changes` without the inline-notes block, and the user takes the offered action and approves the lines
 - THEN Revisions adds both blocks after `\usepackage{changes}` in the main document, the build succeeds, and the added lines show as an uncommitted change
+
+#### Scenario: Shortcut in a text box
+
+- WHEN the user writes a new comment and presses Ctrl+Enter
+- THEN the comment is added, as the Add comment button adds it
 
 ### Requirement: Download the PDF
 
@@ -785,3 +790,4 @@ Overleaf also checks spelling in the browser with Hunspell and offers correction
 - [26] The owner's request of 2026-12-01 that labels given to the manuscript's own macros, such as the third argument of `\manuscriptfigure`, count as defined, so that references to figures resolve.
 - [27] `notes/grill-spell-check-01.md`. Spell-check research and interview, 2026-12-04 to 2026-12-05, with the sources the research cites. Q numbers refer to its questions.
 - [28] The owner's request of 2026-12-05 that the review panel show the comment at the cursor without scrolling by hand, and that a comment's text be editable after it is entered; and the owner's choices of 2026-12-06 that every comment the panel shows be editable, hand-written ones included, since Git keeps every earlier version, and that leaving the edit box save it, so that it cannot stay open forgotten.
+- [29] The owner's request of 2026-12-07 that Ctrl+Enter in the new-comment box add the comment, after it was found to build the PDF instead because the build shortcut took the key first; the commit description had the same fault.

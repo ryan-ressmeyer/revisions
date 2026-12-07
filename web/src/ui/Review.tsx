@@ -312,9 +312,13 @@ function CommentEditor({
 				finish(true);
 			}}
 			onKeyDown={(e) => {
-				if (e.key !== "Escape") return;
-				e.preventDefault();
-				finish(false);
+				if (e.key === "Escape") {
+					e.preventDefault();
+					finish(false);
+				} else if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+					e.preventDefault();
+					finish(true);
+				}
 			}}
 			onBlur={(e) => {
 				if (!e.currentTarget.contains(e.relatedTarget)) finish(true);

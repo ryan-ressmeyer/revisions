@@ -450,7 +450,7 @@ test.describe("rendering", () => {
 });
 
 test.describe("comments", () => {
-	test("Add comment, New author, Package not loaded: the first comment declares the author and loads changes", async ({
+	test("Add comment, New author, Package not loaded, Shortcut in a text box: the first comment, added with Ctrl+Enter, declares the author and loads changes", async ({
 		page,
 		server,
 	}) => {
@@ -458,7 +458,7 @@ test.describe("comments", () => {
 		await select(page, "never still");
 		await page.getByRole("button", { name: "Comment" }).click();
 		await page.getByLabel("Your comment").fill("Is this {100%} true?");
-		await page.getByRole("button", { name: "Add comment" }).click();
+		await page.getByLabel("Your comment").press("Control+Enter");
 		await confirmAuthor(page);
 		await approvePreamble(page);
 		const expected = withPreamble(original).replace(
@@ -690,7 +690,7 @@ test.describe("comments", () => {
 		await expect(item).not.toBeInViewport();
 	});
 
-	test("Edit comment: the comment's text changes in the source, Escape keeps it, and one Undo brings it back", async ({
+	test("Edit comment: the comment's text changes in the source, Escape keeps it, one Undo brings it back, and Ctrl+Enter saves", async ({
 		page,
 		server,
 	}) => {
@@ -723,6 +723,13 @@ test.describe("comments", () => {
 		await editor(page).click();
 		await page.keyboard.press("Control+z");
 		await expect.poll(() => onDisk(server)).toBe(text);
+		await item.getByRole("button", { name: "Edit" }).click();
+		await box.fill("Saved with the shortcut");
+		await box.press("Control+Enter");
+		await expect(box).toHaveCount(0);
+		await expect
+			.poll(() => onDisk(server))
+			.toBe(text.replace("Too strong?", "Saved with the shortcut"));
 	});
 
 	test("Edit comment: leaving the box saves it, while Cancel and a blank box keep the old text", async ({
