@@ -5,6 +5,7 @@ import { EditorView } from "@codemirror/view";
 import {
 	type FormEvent,
 	type KeyboardEvent,
+	type MouseEvent,
 	useEffect,
 	useRef,
 	useState,
@@ -272,7 +273,10 @@ export function ReviewPanel({
 	);
 }
 
-/** A comment's text in an editable box, in place of the text in the panel. */
+/**
+ * A comment's text in an editable box, in place of the text in the panel.
+ * Focus leaving the box saves it, as Save does; a blank box keeps the old text.
+ */
 function CommentEditor({
 	initial,
 	onSave,
@@ -284,6 +288,17 @@ function CommentEditor({
 }) {
 	const [text, setText] = useState(initial);
 	const box = useRef<HTMLTextAreaElement>(null);
+	// Saving or cancelling unmounts the box, which can fire a blur: act once.
+	const done = useRef(false);
+	const finish = (save: boolean) => {
+		if (done.current) return;
+		done.current = true;
+		if (save && text.trim()) onSave(text);
+		else onCancel();
+	};
+	// Safari, and Firefox on macOS, give a clicked button no focus, so the box
+	// would lose focus to nothing and save before Cancel's click. Keep it.
+	const keepFocus = (e: MouseEvent) => e.preventDefault();
 	useEffect(() => {
 		const b = box.current;
 		b?.focus();
@@ -294,12 +309,15 @@ function CommentEditor({
 			className="review-edit"
 			onSubmit={(e) => {
 				e.preventDefault();
-				onSave(text);
+				finish(true);
 			}}
 			onKeyDown={(e) => {
 				if (e.key !== "Escape") return;
 				e.preventDefault();
-				onCancel();
+				finish(false);
+			}}
+			onBlur={(e) => {
+				if (!e.currentTarget.contains(e.relatedTarget)) finish(true);
 			}}
 		>
 			<textarea
@@ -310,10 +328,19 @@ function CommentEditor({
 				onChange={(e) => setText(e.target.value)}
 			/>
 			<div className="row">
-				<button type="submit" className="primary" disabled={!text.trim()}>
+				<button
+					type="submit"
+					className="primary"
+					disabled={!text.trim()}
+					onMouseDown={keepFocus}
+				>
 					Save
 				</button>
-				<button type="button" onClick={onCancel}>
+				<button
+					type="button"
+					onClick={() => finish(false)}
+					onMouseDown={keepFocus}
+				>
 					Cancel
 				</button>
 			</div>

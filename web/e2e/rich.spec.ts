@@ -724,6 +724,46 @@ test.describe("comments", () => {
 		await page.keyboard.press("Control+z");
 		await expect.poll(() => onDisk(server)).toBe(text);
 	});
+
+	test("Edit comment: leaving the box saves it, while Cancel and a blank box keep the old text", async ({
+		page,
+		server,
+	}) => {
+		const text = original.replace(
+			"never still",
+			"\\highlight[id=AB, comment={Too strong?}]{never still}",
+		);
+		await openPaper(page);
+		await seed(page, server, text, "never still");
+		const item = review(page).getByRole("listitem").filter({ hasText: "AB" });
+		const box = item.getByRole("textbox", { name: "Comment" });
+		const edit = item.getByRole("button", { name: "Edit" });
+		await edit.click();
+		await box.fill("Changed");
+		await item.getByRole("button", { name: "Cancel" }).click();
+		await expect(box).toHaveCount(0);
+		await expect(item).toContainText("Too strong?");
+		await edit.click();
+		await box.fill("Changed");
+		await page.keyboard.press("Tab");
+		await page.keyboard.press("Tab");
+		await expect(item.getByRole("button", { name: "Cancel" })).toBeFocused();
+		await page.keyboard.press("Enter");
+		await expect(box).toHaveCount(0);
+		await expect(item).toContainText("Too strong?");
+		await edit.click();
+		await box.fill(" ");
+		await editor(page).click();
+		await expect(box).toHaveCount(0);
+		await expect(item).toContainText("Too strong?");
+		await edit.click();
+		await box.fill("Softer?");
+		await editor(page).click();
+		await expect(box).toHaveCount(0);
+		await expect
+			.poll(() => onDisk(server))
+			.toBe(text.replace("Too strong?", "Softer?"));
+	});
 });
 
 const tracked = original.replace(
