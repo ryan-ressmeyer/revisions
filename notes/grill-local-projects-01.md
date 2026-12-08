@@ -37,7 +37,7 @@ The agent proposed these without a question, and the owner approved them with th
 - A local-only project shows no sign-in or reconnect notice.
 
 ## Open questions
-- The system folder dialog may open behind the browser, particularly on Windows. To be checked during implementation.
+- The system folder dialog may open behind the browser, particularly on Windows. To be checked during implementation. On 2026-12-08 the owner found that on Linux, with GNOME and `zenity`, it opens in front of the browser [3]. macOS and Windows are unchecked; the Windows dialog is given a topmost owner window, the usual way to bring it forward.
 - Full Forgejo support remains out of scope. The investigation above is its starting point.
 
 ## Interview (verbatim answers)
@@ -61,3 +61,4 @@ Questions are condensed from the session. Answers are reproduced verbatim; for a
 ## References
 - [1] Revisions at commit `d701f18`: `specs/overview.md`, `specs/architecture.md`, `specs/git-workflow.md`, `internal/host/host.go`, `internal/server/routes_auth.go`.
 - [2] Read-only probes of the owner's Forgejo server on 2026-12-08: `GET /api/v1/version`, `GET /.well-known/openid-configuration`, and `git ls-remote origin 'refs/pull/*'`.
+- [3] The owner, after linking a repository with Choose folder… in the first build with it, 2026-12-08.

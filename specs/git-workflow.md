@@ -597,7 +597,7 @@ Force-push SHALL list the remote commits it will erase and SHALL use `--force-wi
 
 ## Unresolved questions
 
-- Whether each platform's folder dialog can be brought in front of the browser, particularly on Windows, is to be checked during implementation [10].
+- Whether the folder dialog opens in front of the browser on macOS and Windows is unchecked. On Linux, with GNOME and `zenity`, it does [10].
 
 ## Sources
 
