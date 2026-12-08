@@ -2804,3 +2804,9 @@ pre.command {
 	color: var(--muted);
 	font: inherit;
 }
+
+.local-tag {
+	margin-left: 0.5rem;
+	font-size: 0.75rem;
+	white-space: nowrap;
+}

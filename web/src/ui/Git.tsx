@@ -13,7 +13,7 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { ApiError, type RepoId } from "../api/client";
+import { ApiError, isLocal, type RepoId } from "../api/client";
 import {
 	type Commit,
 	type CommitDetail,
@@ -342,6 +342,7 @@ export function GitPanel({
 		}
 	};
 
+	const local = isLocal(id);
 	const canPush = status?.permissions.push ?? false;
 	const detached = status !== null && status.branch === null;
 	const dirty = (status?.files.length ?? 0) > 0;
@@ -354,7 +355,7 @@ export function GitPanel({
 					<h2 ref={heading} tabIndex={-1}>
 						Changes &amp; history
 					</h2>
-					{status && <p className="git-where muted">{where(status)}</p>}
+					{status && <p className="git-where muted">{where(status, local)}</p>}
 					{github.unreachable ? (
 						<p className="git-where">
 							{github.reached ? (
@@ -387,19 +388,21 @@ export function GitPanel({
 			</header>
 
 			<div className="git-actions">
-				<button
-					type="button"
-					onClick={getLatest}
-					disabled={!status || !!busy || detached}
-					title="Get your co-authors' changes from GitHub and combine them with yours (git pull)"
-				>
-					{busy === "pull" ? <Spinner /> : <Arrow down />}Get latest
-					{(status?.behind ?? 0) > 0 && (
-						<span className="count" aria-hidden="true">
-							{status?.behind}
-						</span>
-					)}
-				</button>
+				{!local && (
+					<button
+						type="button"
+						onClick={getLatest}
+						disabled={!status || !!busy || detached}
+						title="Get your co-authors' changes from GitHub and combine them with yours (git pull)"
+					>
+						{busy === "pull" ? <Spinner /> : <Arrow down />}Get latest
+						{(status?.behind ?? 0) > 0 && (
+							<span className="count" aria-hidden="true">
+								{status?.behind}
+							</span>
+						)}
+					</button>
+				)}
 				<button
 					type="button"
 					onClick={() => setReview("")}
@@ -461,7 +464,13 @@ export function GitPanel({
 				)}
 			</div>
 
-			{status && !canPush && (
+			{status && local && (
+				<p className="git-note">
+					Local only: Revisions doesn't send or receive changes for this
+					project. Push and pull with Git.
+				</p>
+			)}
+			{status && !local && !canPush && (
 				<p className="git-note">
 					Your GitHub account can read this manuscript but not change it, so
 					Send and pull requests are not offered. {WRITE_ACCESS} You can still
@@ -549,6 +558,7 @@ export function GitPanel({
 					<Graph
 						log={log}
 						status={status}
+						host={local ? "origin" : "GitHub"}
 						selected={shown}
 						onSelect={setSelected}
 					/>
@@ -718,17 +728,20 @@ export function GitPanel({
 	);
 }
 
-/** One line on where this copy stands against GitHub. */
-function where(s: GitStatus): string {
+/** One line on where this copy stands against GitHub, or for a local-only
+ * project against what Git knows of origin. */
+function where(s: GitStatus, local: boolean): string {
 	if (s.branch === null)
 		return `A snapshot of version ${s.head.slice(0, 7)}, not on a branch`;
 	if (s.upstreamGone)
-		return `On branch ${s.branch}, which was removed from GitHub. Your copy still has it`;
+		return `On branch ${s.branch}, which was removed from ${local ? "origin" : "GitHub"}. Your copy still has it`;
 	if (s.upstream === null)
 		return `On branch ${s.branch}, which is only on this computer so far`;
 	const parts = [`On branch ${s.branch}`];
+	const n = `${s.unsent} commit${s.unsent === 1 ? "" : "s"}`;
 	if (s.unsent > 0)
-		parts.push(`${s.unsent} commit${s.unsent === 1 ? "" : "s"} to send`);
+		parts.push(local ? `${n} not pushed to origin` : `${n} to send`);
+	if (local) return parts.join(" · ");
 	if (s.behind > 0)
 		parts.push(
 			`${s.behind} commit${s.behind === 1 ? "" : "s"} waiting on GitHub`,
@@ -903,23 +916,27 @@ function edgePath(from: number, to: number, row: number): string {
 	return `M${x1} ${y1}C${x1} ${y1 + ROW * 0.6} ${x2} ${y2 - ROW * 0.6} ${x2} ${y2}`;
 }
 
-function chipTitle(chip: RefChip): string {
+/** `host` is GitHub, or origin for a local-only project. */
+function chipTitle(chip: RefChip, host: string): string {
 	const here = chip.current ? " You are on this branch." : "";
 	if (chip.where === "both")
-		return `Branch ${chip.name}: in sync with GitHub.${here}`;
+		return `Branch ${chip.name}: in sync with ${host}.${here}`;
 	if (chip.where === "local")
-		return `Branch ${chip.name} on this computer. GitHub's copy is elsewhere or missing.${here}`;
-	return `Branch ${chip.name} on GitHub (origin/${chip.name}).`;
+		return `Branch ${chip.name} on this computer. ${host}'s copy is elsewhere or missing.${here}`;
+	return `Branch ${chip.name} on ${host} (origin/${chip.name}).`;
 }
 
 function Graph({
 	log,
 	status,
+	host,
 	selected,
 	onSelect,
 }: {
 	log: Log;
 	status: GitStatus;
+	/** GitHub, or origin for a local-only project. */
+	host: string;
 	selected: Selection | null;
 	onSelect: (selection: Selection) => void;
 }) {
@@ -1036,7 +1053,7 @@ function Graph({
 										<span
 											key={`${chip.where}:${chip.name}`}
 											className={`chip ${chip.where} ${chip.current ? "current" : ""}`}
-											title={chipTitle(chip)}
+											title={chipTitle(chip, host)}
 										>
 											{chip.where !== "local" && <Cloud />}
 											{chip.name}
@@ -1188,7 +1205,7 @@ function ChangesView({
 							GitHub. Revisions refuses while a file still has conflict markers.
 						</p>
 					)}
-					{!status.permissions.push && !status.authError && (
+					{!status.permissions.push && !status.authError && !isLocal(id) && (
 						<p className="help">
 							{WRITE_ACCESS} Your commits stay on this computer until then.
 						</p>

@@ -1,10 +1,13 @@
 import { type FormEvent, useEffect, useState } from "react";
 import {
+	chooseFolder,
+	isLocal,
 	linkFolder,
 	listRepos,
 	openUrl,
 	type RepoId,
 	type RepoSummary,
+	repoName,
 } from "../api/client";
 import { explain, isCode } from "./errors";
 import { type Move, MovePrompt, runMove, Unclean } from "./Git";
@@ -25,9 +28,12 @@ function repoOfUrl(url: string): RepoId | null {
 type Failure = { message: string; repo: RepoId | null };
 
 export function Home({
+	folderChooser,
 	onGitMissing,
 	onSignedOut,
 }: {
+	/** Whether Choose folder… has a system dialog to open. */
+	folderChooser: boolean;
 	onGitMissing: () => void;
 	onSignedOut: () => void;
 }) {
@@ -35,6 +41,7 @@ export function Home({
 	const [folder, setFolder] = useState("");
 	const [opening, setOpening] = useState(false);
 	const [linking, setLinking] = useState(false);
+	const [choosing, setChoosing] = useState(false);
 	const busy = opening || linking;
 	const [failure, setFailure] = useState<Failure | null>(null);
 	const [repos, setRepos] = useState<RepoSummary[] | null>(null);
@@ -83,6 +90,19 @@ export function Home({
 			setLinking(false);
 			if (isCode(error, "git_missing")) return onGitMissing();
 			setFailure({ message: explain(error), repo: null });
+		}
+	};
+	// The dialog only fills in the box; Link stays the user's step.
+	const choose = async () => {
+		setFailure(null);
+		setChoosing(true);
+		try {
+			const { path } = await chooseFolder();
+			if (path) setFolder(path);
+		} catch (error) {
+			setFailure({ message: explain(error), repo: null });
+		} finally {
+			setChoosing(false);
 		}
 	};
 	const openAsItIs = (repo: RepoId) => (
@@ -134,7 +154,8 @@ export function Home({
 				</p>
 				<p className="muted link-intro">
 					Or use a Git repository you already keep somewhere on this computer.
-					Its origin must be the repository on GitHub.
+					One that is not on GitHub opens as a local-only project, which you
+					push and pull with Git yourself.
 				</p>
 				<form onSubmit={link} className="open-form link-form">
 					<label htmlFor="folder" className="visually-hidden">
@@ -151,6 +172,11 @@ export function Home({
 						disabled={busy}
 						required
 					/>
+					{folderChooser && (
+						<button type="button" onClick={choose} disabled={busy || choosing}>
+							Choose folder…
+						</button>
+					)}
 					<button type="submit" disabled={busy}>
 						Link
 					</button>
@@ -183,9 +209,10 @@ export function Home({
 						{repos.map((r) => (
 							<li key={r.id}>
 								<span>
-									<a href={repoHref(r.id)}>
-										{r.id.split("/").slice(1).join("/")}
-									</a>
+									<a href={repoHref(r.id)}>{repoName(r.id)}</a>
+									{isLocal(r.id) && (
+										<span className="badge info local-tag">Local only</span>
+									)}
 									<span className="muted repo-path">{r.path}</span>
 								</span>
 								<span className="muted repo-branch">

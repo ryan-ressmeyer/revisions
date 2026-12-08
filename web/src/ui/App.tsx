@@ -9,6 +9,7 @@ import {
 	getEnv,
 	getUpdate,
 	installUpdate,
+	isLocal,
 	type Platform,
 	ping,
 	quit,
@@ -212,6 +213,8 @@ export function App() {
 		return <GitGuidance platform={env.platform} onCheck={check} />;
 	}
 
+	// A local-only project never reaches GitHub, so it needs no sign-in.
+	const github = !(route.name === "repo" && isLocal(route.id));
 	const notice = update && (
 		<UpdateNotice update={update} onUpdate={updateApp} />
 	);
@@ -253,10 +256,14 @@ export function App() {
 						{settings}
 					</header>
 					{notice}
-					<Home onGitMissing={check} onSignedOut={check} />
+					<Home
+						folderChooser={env.folderChooser.found}
+						onGitMissing={check}
+						onSignedOut={check}
+					/>
 				</div>
 			)}
-			{(authProblem || !auth.signedIn || failure) && (
+			{(failure || (github && (authProblem || !auth.signedIn))) && (
 				<aside className="auth-notice" aria-label="GitHub connection">
 					<p role="status">
 						{failure ||

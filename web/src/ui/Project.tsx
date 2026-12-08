@@ -17,9 +17,11 @@ import {
 	getAuth,
 	getEnv,
 	getSettings,
+	isLocal,
 	type Platform,
 	putSettings,
 	type RepoId,
+	repoName,
 } from "../api/client";
 import {
 	gitCheckout,
@@ -143,6 +145,9 @@ export function ProjectView({
 	/** GitHub rejected the sign-in: refresh the connection notice in place. */
 	onAuthLost: () => void;
 }) {
+	// GitHub is reached only for a GitHub repository, and only while signed in.
+	const local = isLocal(id);
+	const remote = signedIn && !local;
 	const [project, setProject] = useState<Project | null>(null);
 	const [loadFailure, setLoadFailure] = useState("");
 	const [file, setFile] = useState<OpenFile | null>(null);
@@ -870,17 +875,17 @@ export function ProjectView({
 		[poll],
 	);
 	const checkGitHub = useCallback(async () => {
-		if (!signedIn || gitRunning()) return;
+		if (!remote || gitRunning()) return;
 		try {
 			await gitFetch(id);
 		} catch (error) {
 			if (isCode(error, "host_unreachable"))
 				setGithub((g) => ({ ...g, unreachable: true }));
 		}
-	}, [id, signedIn]);
+	}, [id, remote]);
 	// On opening, a signed-in account that cannot push learns why it cannot share.
 	useEffect(() => {
-		if (!signedIn) return;
+		if (!remote) return;
 		let live = true;
 		gitStatus(id).then(
 			(s) =>
@@ -895,7 +900,7 @@ export function ProjectView({
 		return () => {
 			live = false;
 		};
-	}, [id, signedIn]);
+	}, [id, remote]);
 	useEffect(() => {
 		checkGitHub();
 		const timer = setInterval(checkGitHub, CHECK_EVERY);
@@ -935,19 +940,19 @@ export function ProjectView({
 		);
 	}
 
-	const [, owner, name] = id.split("/");
 	const branch = repoState?.git.branch;
 	// Where the work stands: short in the chip, in words for its tooltip and
-	// the button's label. ↓ and the cloud come from GitHub, so not signed out.
+	// the button's label. ↓ and the cloud come from GitHub, so only while it is
+	// reached.
 	const unsent = repoState?.git.unsent ?? 0;
-	const behind = signedIn ? (repoState?.git.behind ?? 0) : 0;
-	const offline = signedIn && github.unreachable;
+	const behind = remote ? (repoState?.git.behind ?? 0) : 0;
+	const offline = remote && github.unreachable;
 	const arrows: string[] = [];
 	const words: string[] = [];
 	if (repoState?.git.dirty) words.push("Not committed");
 	if (unsent > 0) {
 		arrows.push(`↑${unsent}`);
-		words.push(commits(unsent, "not sent"));
+		words.push(commits(unsent, local ? "not pushed to origin" : "not sent"));
 	}
 	if (behind > 0) {
 		arrows.push(`↓${behind}`);
@@ -996,8 +1001,8 @@ export function ProjectView({
 						Revisions
 					</a>
 					<span className="repo">
-						<span className="repo-name" title={`${owner}/${name}`}>
-							{owner}/{name}
+						<span className="repo-name" title={repoName(id)}>
+							{repoName(id)}
 						</span>
 						{repoState &&
 							(branch ? (
@@ -1098,7 +1103,11 @@ export function ProjectView({
 							aria-expanded={gitOpen}
 							aria-label={stands ? `Changes & history: ${stands}` : undefined}
 							onClick={() => setGitOpen((o) => !o)}
-							title="Commit your changes, send them to GitHub, and see the history"
+							title={
+								local
+									? "Commit your changes and see the history"
+									: "Commit your changes, send them to GitHub, and see the history"
+							}
 						>
 							Changes &amp; history
 						</button>

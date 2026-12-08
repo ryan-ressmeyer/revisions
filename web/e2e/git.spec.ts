@@ -1772,3 +1772,83 @@ test("Finished current branch", async ({ page, github, server }) => {
 	expect(git(server.paper, "branch", "--show-current")).toBe("main");
 	expect(hasBranch(server.paper, "feature")).toBe(false);
 });
+
+test.describe("local-only project", () => {
+	// Commits in a local-only project take Git's own identity, never GitHub's.
+	const gitconfig = join(
+		mkdtempSync(join(tmpdir(), "revisions-git-")),
+		"config",
+	);
+	writeFileSync(
+		gitconfig,
+		"[user]\n\tname = Ada Example\n\temail = ada@example.com\n",
+	);
+	test.use({ serverEnv: { GIT_CONFIG_GLOBAL: gitconfig } });
+
+	/** Links a copy whose origin is the "GitHub" repository's folder, which is
+	 * not GitHub, and returns the copy. */
+	async function openLocal(page: Page, github: Fake): Promise<string> {
+		const dir = join(mkdtempSync(join(tmpdir(), "revisions-local-")), "thesis");
+		git(tmpdir(), "clone", "--quiet", bare(github), dir);
+		await page.goto("/");
+		await page.getByLabel("Folder on this computer").fill(dir);
+		await page.getByRole("button", { name: "Link" }).click();
+		await expect(editor(page)).toBeVisible({ timeout: 15_000 });
+		return dir;
+	}
+
+	test("Nothing reaches the network: no Send, Get latest, Pull request…, or Force-push…, the panel says Revisions doesn't send or receive, and nothing is checked on focus or after 5 minutes", async ({
+		page,
+		github,
+	}) => {
+		const fetches = countFetches(page);
+		await page.clock.install();
+		const dir = await openLocal(page, github);
+		const before = git(dir, "rev-parse", "origin/main");
+		const p = await openPanel(page);
+		await expect(
+			p.getByText(
+				"Local only: Revisions doesn't send or receive changes for this project. Push and pull with Git.",
+			),
+		).toBeVisible();
+		for (const name of [/Get latest/, /^Send/, "Pull request…", "Force-push…"])
+			await expect(p.getByRole("button", { name })).toHaveCount(0);
+		await expect(p.getByText(/Checked GitHub|write access/)).toHaveCount(0);
+
+		const other = coauthor(github);
+		other.push("Retitle", TITLE, "\\title{Their New Title}");
+		other.remove();
+		await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+		await page.clock.fastForward("05:00");
+		await page.waitForTimeout(1000);
+		expect(fetches.sent).toBe(0);
+		expect(git(dir, "rev-parse", "origin/main")).toBe(before);
+		await expect(chip(page)).toHaveCount(0);
+		await expect(
+			page.getByRole("complementary", { name: "GitHub connection" }),
+		).toHaveCount(0);
+	});
+
+	test("Commits not pushed: two commits show ↑2, with a tooltip saying they are not pushed to origin, until a push outside Revisions", async ({
+		page,
+		github,
+	}) => {
+		const dir = await openLocal(page, github);
+		await openPanel(page);
+		await typeAtStart(page, "% one\n");
+		await commit(page, "One");
+		await typeAtStart(page, "% two\n");
+		await commit(page, "Two");
+		await expect(chip(page)).toHaveText("↑2");
+		await expect(chip(page)).toHaveAttribute(
+			"title",
+			"2 commits not pushed to origin",
+		);
+		await expect(changesButton(page)).toHaveAccessibleName(
+			"Changes & history: 2 commits not pushed to origin",
+		);
+
+		git(dir, "push", "--quiet", "origin", "main");
+		await expect(chip(page)).toHaveCount(0);
+	});
+});

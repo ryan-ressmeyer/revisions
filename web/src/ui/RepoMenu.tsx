@@ -10,10 +10,12 @@ import {
 	useState,
 } from "react";
 import {
+	isLocal,
 	previewRemove,
 	type RemovePreview,
 	type RepoSummary,
 	removeRepo,
+	repoName,
 	revealFolder,
 } from "../api/client";
 import {
@@ -59,7 +61,7 @@ export function useDismiss(
 	}, [open, box]);
 }
 
-const nameOf = (repo: RepoSummary) => repo.id.split("/").slice(1).join("/");
+const nameOf = (repo: RepoSummary) => repoName(repo.id);
 
 export function RepoMenu({
 	repo,
@@ -177,6 +179,7 @@ function Properties({
 			gitCommitDetail(repo.id, repo.head).then(setCommit, () => {});
 	}, [repo]);
 
+	const local = isLocal(repo.id);
 	const waiting = "…";
 	return (
 		<Modal title={`Properties of ${nameOf(repo)}`} wide onClose={onClose}>
@@ -187,12 +190,20 @@ function Properties({
 			)}
 			<dl className="properties">
 				<Row term="Repository">
-					<a href={`https://${repo.id}`} target="_blank" rel="noreferrer">
-						{nameOf(repo)}
-					</a>
+					{local ? (
+						nameOf(repo)
+					) : (
+						<a href={`https://${repo.id}`} target="_blank" rel="noreferrer">
+							{nameOf(repo)}
+						</a>
+					)}
 				</Row>
 				<Row term="Kind">
-					{repo.linked ? "Linked folder" : "Copy in the Revisions folder"}
+					{local
+						? "Local-only project"
+						: repo.linked
+							? "Linked folder"
+							: "Copy in the Revisions folder"}
 				</Row>
 				<Row term="Folder">
 					<code>{repo.path}</code>
@@ -223,7 +234,7 @@ function Properties({
 				<Row term="Default branch">
 					{status ? (status.defaultBranch ?? "Unknown") : waiting}
 				</Row>
-				<Row term="Not on GitHub yet">
+				<Row term={local ? "Not pushed to origin yet" : "Not on GitHub yet"}>
 					{status
 						? `${plural(status.files.length, "file with uncommitted changes", "files with uncommitted changes")}, ${plural(status.unsent, "commit", "commits")} on this branch`
 						: waiting}
@@ -349,11 +360,13 @@ function Remove({
 					)}
 				</>
 			)}
-			<p className="help">
-				GitHub is not changed.
-				{!repo.linked &&
-					" You can open the manuscript again from its GitHub link."}
-			</p>
+			{!isLocal(repo.id) && (
+				<p className="help">
+					GitHub is not changed.
+					{!repo.linked &&
+						" You can open the manuscript again from its GitHub link."}
+				</p>
+			)}
 			<div className="row end">
 				<button type="button" onClick={onClose} disabled={busy}>
 					Cancel

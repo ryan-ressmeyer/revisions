@@ -1,5 +1,11 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import {
+	existsSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -27,6 +33,40 @@ test.describe("signed out", () => {
 		await expect(
 			page.getByRole("heading", { name: "Open a manuscript" }),
 		).toBeVisible();
+	});
+
+	test("Link a repository on another host: Home lists it as Local only with its folder, and the project opens without sign-in", async ({
+		page,
+		fake,
+	}) => {
+		const own = join(mkdtempSync(join(tmpdir(), "revisions-own-")), "thesis");
+		execFileSync("git", [
+			"clone",
+			"--quiet",
+			`${fake.webUrl}/ada/paper.git`,
+			own,
+		]);
+		execFileSync("git", [
+			"-C",
+			own,
+			"remote",
+			"set-url",
+			"origin",
+			"ssh://git@git.example.org:2222/ada/thesis.git",
+		]);
+
+		await page.goto("/");
+		await page.getByLabel("Folder on this computer").fill(own);
+		await page.getByRole("button", { name: "Link" }).click();
+		await expect(page.getByRole("textbox", { name: "Source" })).toBeVisible();
+		await expect(
+			page.getByRole("complementary", { name: "GitHub connection" }),
+		).toHaveCount(0);
+
+		await page.getByRole("link", { name: "Revisions" }).click();
+		const item = page.getByRole("listitem").filter({ hasText: own });
+		await expect(item.getByRole("link", { name: "thesis" })).toBeVisible();
+		await expect(item).toContainText("Local only");
 	});
 });
 
@@ -247,5 +287,110 @@ test.describe("without Git", () => {
 			page.getByRole("button", { name: "Check again" }),
 		).toBeVisible();
 		await expect(page.getByLabel("GitHub link")).toHaveCount(0);
+	});
+});
+
+/**
+ * A PATH whose zenity is a stand-in running `script`, so no test opens a real
+ * dialog. Other platforms run their own dialog program, which no test replaces.
+ */
+function dialogPath(script: string): string {
+	const bin = mkdtempSync(join(tmpdir(), "revisions-bin-"));
+	writeFileSync(join(bin, "zenity"), `#!/bin/sh\n${script}\n`, { mode: 0o755 });
+	return `${bin}:${process.env.PATH}`;
+}
+
+test.describe("folder dialog", () => {
+	test.skip(process.platform !== "linux", "the dialog is replaced on Linux");
+	const parent = mkdtempSync(join(tmpdir(), "revisions-chosen-"));
+	const chosen = join(parent, "paper");
+	const closed = join(parent, "closed");
+	test.use({
+		serverEnv: {
+			PATH: dialogPath(
+				`while [ ! -e '${closed}' ]; do sleep 0.05; done\nprintf '%s\\n' '${chosen}'`,
+			),
+		},
+	});
+
+	test("Choose a folder: the path box holds the folder chosen, and nothing is linked until Link", async ({
+		page,
+		fake,
+		server,
+	}) => {
+		rmSync(chosen, { recursive: true, force: true });
+		rmSync(closed, { force: true });
+		execFileSync("git", [
+			"clone",
+			"--quiet",
+			`${fake.webUrl}/ada/paper.git`,
+			chosen,
+		]);
+		await page.goto("/");
+		const button = page.getByRole("button", { name: "Choose folder…" });
+		await button.click();
+		await expect(button).toBeDisabled();
+		writeFileSync(closed, "");
+		await expect(page.getByLabel("Folder on this computer")).toHaveValue(
+			chosen,
+		);
+		await expect(button).toBeEnabled();
+		await expect(page.getByRole("textbox", { name: "Source" })).toHaveCount(0);
+		expect(existsSync(join(server.configDir, "links.json"))).toBe(false);
+
+		await page.getByRole("button", { name: "Link" }).click();
+		await expect(page.getByRole("textbox", { name: "Source" })).toBeVisible();
+	});
+});
+
+test.describe("folder dialog closed", () => {
+	test.skip(process.platform !== "linux", "the dialog is replaced on Linux");
+	test.use({ serverEnv: { PATH: dialogPath("exit 1") } });
+
+	test("Close the dialog: the path box is as it was, and nothing is linked", async ({
+		page,
+	}) => {
+		await page.goto("/");
+		const folder = page.getByLabel("Folder on this computer");
+		await folder.fill("/typed/before");
+		await page.getByRole("button", { name: "Choose folder…" }).click();
+		await expect(
+			page.getByRole("button", { name: "Choose folder…" }),
+		).toBeEnabled();
+		await expect(folder).toHaveValue("/typed/before");
+		await expect(page.getByRole("alert")).toHaveCount(0);
+	});
+});
+
+test.describe("no folder dialog", () => {
+	test.skip(process.platform !== "linux", "macOS and Windows always have one");
+	const bin = mkdtempSync(join(tmpdir(), "revisions-bin-"));
+	const gitPath = execFileSync("sh", ["-c", "command -v git"], {
+		encoding: "utf8",
+	}).trim();
+	writeFileSync(join(bin, "git"), `#!/bin/sh\nexec '${gitPath}' "$@"\n`, {
+		mode: 0o755,
+	});
+	test.use({ serverEnv: { PATH: bin } });
+
+	test("No dialog program: Home shows no Choose folder… button, and a typed path links as before", async ({
+		page,
+		fake,
+	}) => {
+		const own = join(mkdtempSync(join(tmpdir(), "revisions-own-")), "paper");
+		execFileSync("git", [
+			"clone",
+			"--quiet",
+			`${fake.webUrl}/ada/paper.git`,
+			own,
+		]);
+		await page.goto("/");
+		await expect(page.getByLabel("Folder on this computer")).toBeVisible();
+		await expect(
+			page.getByRole("button", { name: "Choose folder…" }),
+		).toHaveCount(0);
+		await page.getByLabel("Folder on this computer").fill(own);
+		await page.getByRole("button", { name: "Link" }).click();
+		await expect(page.getByRole("textbox", { name: "Source" })).toBeVisible();
 	});
 });

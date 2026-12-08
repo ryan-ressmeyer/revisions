@@ -96,6 +96,8 @@ export interface Env {
 	git: { found: boolean; version: string };
 	latexmk: { found: boolean; version: string };
 	synctex: { found: boolean };
+	/** Whether `chooseFolder` has a dialog program. */
+	folderChooser: { found: boolean };
 }
 
 export function getEnv(): Promise<Env> {
@@ -197,8 +199,16 @@ export function signOut(): Promise<Auth> {
 	return json("POST", "/api/auth/signout");
 }
 
-/** A repository id: `<host>/<owner>/<name>`. */
+/** A repository id: `<host>/<owner>/<name>`, or `local/<path hash>/<folder>`
+ * for a local-only project. */
 export type RepoId = string;
+
+/** A local-only project: Revisions never sends or receives its changes. */
+export const isLocal = (id: RepoId) => id.startsWith("local/");
+
+/** What the user calls a repository: `owner/name`, or a local-only project's folder. */
+export const repoName = (id: RepoId) =>
+	isLocal(id) ? id.split("/")[2] : id.split("/").slice(1).join("/");
 
 export interface RepoSummary {
 	id: RepoId;
@@ -232,12 +242,21 @@ export function openUrl(url: string): Promise<Opened> {
 
 /**
  * Uses a Git repository already on this computer, outside the Revisions
- * folder, as the clone of its `origin`. Errors: 400 `bad_request`, 422
- * `bad_repo` when the folder is not set up correctly, 409 `repo_exists`, 424
- * `git_missing`.
+ * folder, as the clone of its `origin` on GitHub, or else as a local-only
+ * project. Errors: 400 `bad_request`, 422 `bad_repo` when the folder is
+ * missing or not a Git repository, 409 `repo_exists`, 424 `git_missing`.
  */
 export function linkFolder(path: string): Promise<{ repo: RepoId }> {
 	return json("POST", "/api/link", { path });
+}
+
+/**
+ * Opens the system folder dialog and resolves with the folder chosen, or ""
+ * when it was closed. Errors: 409 `chooser_open`, 424 `chooser_missing`, 500
+ * `chooser_failed`.
+ */
+export function chooseFolder(): Promise<{ path: string }> {
+	return json("POST", "/api/folder/choose");
 }
 
 /** Opens the clone's folder in the file manager. Error: 500 `open_failed`. */

@@ -278,6 +278,26 @@ Requirements from here on are in `specs/git-workflow.md`.
 | Folder not set up correctly | `internal/server/routes_link_test.go: TestLinkRefusesAFolderNotSetUp`; `web/e2e/start.spec.ts: "Link a folder: a copy kept elsewhere opens in the editor, and a folder that is not set up says so"` |
 | Repository already on this computer | `internal/server/routes_link_test.go: TestLinkRefusesARepositoryAlreadyHere` |
 
+## Choose a folder to link
+
+| Scenario | Test |
+|---|---|
+| Choose a folder | `internal/server/routes_app_test.go: TestChooseAFolder`, `TestOneFolderDialogAtATime`; `web/e2e/start.spec.ts: "Choose a folder: the path box holds the folder chosen, and nothing is linked until Link"` |
+| Close the dialog | `internal/server/routes_app_test.go: TestCloseTheFolderDialog`; `web/e2e/start.spec.ts: "Close the dialog: the path box is as it was, and nothing is linked"` |
+| No dialog program | `internal/server/routes_app_test.go: TestNoFolderDialogProgram`; `web/e2e/start.spec.ts: "No dialog program: Home shows no Choose folder… button, and a typed path links as before"` |
+
+## Local-only projects
+
+| Scenario | Test |
+|---|---|
+| Link a repository on another host | `internal/server/routes_link_test.go: TestLinkARepositoryOnAnotherHost`; `web/e2e/start.spec.ts: "Link a repository on another host: Home lists it as Local only with its folder, and the project opens without sign-in"` |
+| Link a repository with no remote | `internal/server/routes_link_test.go: TestLinkARepositoryWithNoRemote`; `internal/workspace/workspace_test.go: TestLocalIDFolderName` |
+| Nothing reaches the network | `internal/server/routes_link_test.go: TestLocalOnlyContactsNoRemote`; `web/e2e/git.spec.ts: "Nothing reaches the network: no Send, Get latest, Pull request…, or Force-push…, the panel says Revisions doesn't send or receive, and nothing is checked on focus or after 5 minutes"` |
+| Commits not pushed | `internal/server/routes_link_test.go: TestLocalOnlyCountsCommitsNotPushed`; `web/e2e/git.spec.ts: "Commits not pushed: two commits show ↑2, with a tooltip saying they are not pushed to origin, until a push outside Revisions"` |
+| A branch fetched outside Revisions | `internal/server/routes_link_test.go: TestLocalOnlyChecksOutAFetchedBranch` |
+| No Git identity | `internal/server/routes_link_test.go: TestLocalOnlyCommitNeedsGitIdentity` |
+| Two copies of one remote | `internal/server/routes_link_test.go: TestLinkTwoCopiesOfOneRemote` |
+
 ## Manage a repository from Home
 
 | Scenario | Test |

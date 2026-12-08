@@ -11,6 +11,7 @@ const about = {
 		git: { found: true, version: "2.47.1" },
 		latexmk: { found: false, version: "" },
 		synctex: { found: false },
+		folderChooser: { found: false },
 	},
 	browser: "Mozilla/5.0 Test",
 };
