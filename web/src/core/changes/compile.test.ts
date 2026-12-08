@@ -86,6 +86,19 @@ class Doc {
 		const from = this.at(needle);
 		return this.edit({ from, to: from + needle.length, insert }, author);
 	}
+
+	// Has the build log the number of lines of the paragraph from `start` to
+	// `end` (Built.lines). A page break and \typeout both reset \prevgraf, so
+	// the same paragraph is set first in a box that is never shipped out, and
+	// the count is kept with \xdef before it is printed.
+	countLines(start: string, end: string): void {
+		const para = this.text.slice(this.at(start), this.at(end) + end.length);
+		this.text = this.text.replace(
+			para,
+			() =>
+				`\\setbox0\\vbox{${para}\\par\\xdef\\Lines{\\the\\prevgraf}}\\typeout{PROBE lines \\Lines}\n${para}`,
+		);
+	}
 }
 
 test.skipIf(!hasLatexmk)(
@@ -172,6 +185,7 @@ const hasFile = (name: string) =>
 	spawnSync("kpsewhich", [name], { encoding: "utf8" }).stdout.trim() !== "";
 const hasClass = (cls: string) => hasFile(`${cls}.cls`);
 const hasPackage = (pkg: string) => hasFile(`${pkg}.sty`);
+const hasBiber = spawnSync("biber", ["--version"]).status === 0;
 
 // Test-only hooks on todonotes' two ways of drawing a note print each
 // comment's text to the log, so a test can tell an inline note from a margin
@@ -181,7 +195,10 @@ const probes = String.raw`\makeatletter
 \AddToHook{cmd/@todonotes@drawInlineNote/before}{\typeout{PROBE inline: \Changes@highlight@comment}}
 \AddToHook{cmd/@todonotes@drawMarginNoteWithLine/before}{\typeout{PROBE margin: \Changes@highlight@comment}}
 \AtEndDocument{\typeout{PROBE page \the\ifdefined\pagewidth\pagewidth\else\pdfpagewidth\fi\space notes \the\marginparwidth}}
-\AddToHook{cmd/hl@draw/before}{\typeout{PROBE highlight drawn on page \thepage}}
+\AddToHook{cmd/RevisionsDrawBand/before}{\typeout{PROBE highlight drawn on page \thepage}}
+\AddToHook{cmd/RevisionsStrikeLine/before}{\typeout{PROBE strike drawn on page \thepage}}
+\def\ProbeY#1#2{\def#2{none}\iftikzmarkoncurrentpage{#1}\path(pic cs:#1)coordinate(probe mark);\pgfpointanchor{probe mark}{center}\edef#2{\the\pgf@y}\fi}
+\AddToHook{cmd/RevisionsPageNode/after}{\pgfpointanchor{page}{north}\edef\ProbeNorth{\the\pgf@y}\pgfpointanchor{page}{south}\edef\ProbeSouth{\the\pgf@y}\ProbeY{probe footnote}\ProbeFootnote\ProbeY{probe caption}\ProbeCaption\typeout{PROBE text on page \thepage: \ProbeNorth\space to \ProbeSouth, footnote \ProbeFootnote, caption \ProbeCaption}}
 \makeatother
 `;
 
@@ -195,6 +212,24 @@ interface Built {
 	noteWidth: number;
 	/** The page of each highlight band tikzmark drew, in order. */
 	highlightPages: number[];
+	/** The page of each line of struck-out text drawn, in order. */
+	strikePages: number[];
+	/**
+	 * The text a highlight band or strike may cover on its page, from the
+	 * first baseline down to the last, in points from the picture's origin,
+	 * with the probe footnote and caption marks on that page.
+	 */
+	textAreas: {
+		page: number;
+		north: number;
+		south: number;
+		footnote?: number;
+		caption?: number;
+	}[];
+	/** Pages that hold only floats, from a \write in each float. */
+	floatPages: number[];
+	/** The lines of the paragraph Doc.countLines marked. */
+	lines: number;
 }
 
 const letterWidth = 614.295; // 8.5in in TeX points
@@ -249,6 +284,28 @@ function build(
 		highlightPages: [
 			...log.matchAll(/^PROBE highlight drawn on page (\d+)$/gm),
 		].map((m) => Number(m[1])),
+		strikePages: [...log.matchAll(/^PROBE strike drawn on page (\d+)$/gm)].map(
+			(m) => Number(m[1]),
+		),
+		textAreas: [
+			...log.matchAll(
+				/^PROBE text on page (\d+): (-?[\d.]+)pt to (-?[\d.]+)pt, footnote (?:none|(-?[\d.]+)pt), caption (?:none|(-?[\d.]+)pt)$/gm,
+			),
+		].map(([, page, north, south, footnote, caption]) => ({
+			page: Number(page),
+			north: Number(north),
+			south: Number(south),
+			footnote: footnote ? Number(footnote) : undefined,
+			caption: caption ? Number(caption) : undefined,
+		})),
+		floatPages: [
+			...new Set(
+				[...log.matchAll(/^PROBE float page (\d+)$/gm)].map((m) =>
+					Number(m[1]),
+				),
+			),
+		],
+		lines: Number(log.match(/^PROBE lines (\d+)$/m)?.[1]),
 	};
 }
 
@@ -437,6 +494,142 @@ describe.each(engines)("with %s", (engine) => {
 		expect(built.highlightPages).toEqual([1, 2]);
 		expect(built.notes.get("long")).toEqual(new Set(["margin"]));
 	}, 120_000);
+
+	// Commands that break ulem's \sout, the default deleted markup of changes,
+	// natbib's once its citations resolve.
+	const units = hasPackage("siunitx");
+	const fragile = `\\citep{k}, \\citet[p.~3]{k} and \\citep[see][p.~3]{k}${units ? ", lasting \\SI{3}{\\milli\\second} or \\qty{4}{\\milli\\second}" : ""}`;
+	const natbibDoc = (body: string[]) =>
+		new Doc(
+			[
+				"\\documentclass{article}",
+				"\\usepackage[margin=0.75in]{geometry}",
+				"\\usepackage{natbib}",
+				...(units ? ["\\usepackage{siunitx}"] : []),
+				"\\usepackage{hyperref}",
+				"\\begin{document}",
+				...body,
+				"\\begin{thebibliography}{1}\\bibitem[Rolfs(2009)]{k} M. Rolfs. Microsaccades. 2009.\\end{thebibliography}",
+				"\\end{document}",
+				"",
+			].join("\n"),
+		);
+
+	test("a tracked deletion is struck on each of its lines, across a page break, whatever citations and units it holds", () => {
+		const long = `a deleted passage citing ${fragile}, ${"and running on ".repeat(500)}to its end`;
+		const doc = natbibDoc([`Before ${long} after.`]);
+		doc.apply(prepared(doc.text, gale));
+		doc.replace(long, "", "GH");
+		doc.countLines("Before ", " after.");
+		const built = build(engine, doc.text, undefined, 2);
+		expect(built.status, `${doc.text}\n${built.log}`).toBe(0);
+		expect(built.strikePages).toHaveLength(built.lines);
+		expect(new Set(built.strikePages)).toEqual(new Set([1, 2]));
+	}, 120_000);
+
+	test("text deleted inside a comment and the old text of a replacement are struck, and the comment keeps its highlight", () => {
+		const doc = natbibDoc([
+			`A replaced citation ${fragile} here.`,
+			"",
+			"Some deleted words \\SI{3}{\\metre} in highlighted text.",
+		]);
+		doc.apply(prepared(doc.text, gale));
+		doc.comment(
+			"Some deleted words \\SI{3}{\\metre} in highlighted text",
+			"GH",
+			"c",
+		);
+		doc.replace("deleted words \\SI{3}{\\metre}", "", "GH");
+		doc.replace(fragile, "a newer study", "GH");
+		const built = build(engine, doc.text, undefined, 2);
+		expect(built.status, `${doc.text}\n${built.log}`).toBe(0);
+		expect(built.strikePages).toEqual([1, 1]);
+		expect(built.highlightPages).toEqual([1]);
+	}, 120_000);
+
+	test.skipIf(!hasPackage("biblatex") || !hasBiber)(
+		"a tracked deletion holding biblatex citations with options compiles and is struck",
+		() => {
+			const dir = mkdtempSync(join(tmpdir(), "revisions-biblatex-"));
+			writeFileSync(
+				join(dir, "refs.bib"),
+				"@article{k, author={Rolfs, Martin}, title={Microsaccades}, journal={Vision Research}, year={2009}}\n",
+			);
+			const doc = new Doc(
+				[
+					"\\documentclass{article}",
+					"\\usepackage[backend=biber]{biblatex}",
+					"\\addbibresource{refs.bib}",
+					"\\usepackage{hyperref}",
+					"\\begin{document}",
+					"As shown \\parencite[p.~3]{k}, \\parencite[see][p.~3]{k} and \\cite[p.~3]{k} before.",
+					"\\printbibliography",
+					"\\end{document}",
+					"",
+				].join("\n"),
+			);
+			doc.apply(prepared(doc.text, gale));
+			doc.replace(
+				"\\parencite[p.~3]{k}, \\parencite[see][p.~3]{k} and \\cite[p.~3]{k}",
+				"",
+				"GH",
+			);
+			expect(build(engine, doc.text, dir).status).toBe(0);
+			expect(spawnSync("biber", ["main"], { cwd: dir }).status).toBe(0);
+			const built = build(engine, doc.text, dir, 2);
+			expect(built.status, `${doc.text}\n${built.log}`).toBe(0);
+			expect(built.strikePages).toEqual([1]);
+		},
+		120_000,
+	);
+
+	test("a deletion and a highlight across pages mark only their own lines, not a footnote, a top figure or a page of floats", () => {
+		const run = "and running on ".repeat(1000);
+		const deleted = `a deleted passage ${run}to its end`;
+		const highlighted = `a highlighted passage ${run}to its end`;
+		const floatPage = (caption: string) =>
+			`\\begin{figure}[p]\\centering\\rule{3in}{6in}\\write-1{PROBE float page \\thepage}\\caption{${caption}}\\end{figure}`;
+		const doc = new Doc(
+			[
+				"\\documentclass{article}",
+				"\\usepackage[margin=0.75in]{geometry}",
+				"\\begin{document}",
+				"A footnote\\footnote{\\tikzmark{probe footnote}A footnote that is not deleted.} here.",
+				"",
+				"\\begin{figure}[t]\\centering\\rule{3in}{1in}\\caption{\\protect\\tikzmark{probe caption}A top figure.}\\end{figure}",
+				floatPage("A page of floats."),
+				`Deleted: ${deleted} done.`,
+				"",
+				floatPage("Another page of floats."),
+				`Highlighted: ${highlighted} done.`,
+				"\\end{document}",
+				"",
+			].join("\n"),
+		);
+		doc.apply(prepared(doc.text, gale));
+		doc.replace(deleted, "", "GH");
+		doc.highlight(highlighted, "GH");
+		doc.countLines("Deleted: ", " done.");
+		const built = build(engine, doc.text, undefined, 3);
+		expect(built.status, `${doc.text}\n${built.log}`).toBe(0);
+		expect(built.floatPages).toHaveLength(2);
+		expect(built.strikePages).toHaveLength(built.lines);
+		expect(built.highlightPages).not.toHaveLength(0);
+		for (const page of built.floatPages) {
+			expect(built.strikePages).not.toContain(page);
+			expect(built.highlightPages).not.toContain(page);
+		}
+		const besideFootnote = built.textAreas.filter((a) => a.footnote);
+		const belowCaption = built.textAreas.filter((a) => a.caption);
+		expect(besideFootnote).not.toHaveLength(0);
+		expect(belowCaption).not.toHaveLength(0);
+		for (const area of besideFootnote) {
+			expect(area.south).toBeGreaterThan(area.footnote ?? 0);
+		}
+		for (const area of belowCaption) {
+			expect(area.north).toBeLessThan(area.caption ?? 0);
+		}
+	}, 180_000);
 
 	test("a margin note widens the page to give notes a 2in column, and resolving the last one brings back the paper width", () => {
 		const doc = new Doc(
