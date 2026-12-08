@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"os"
 	"os/exec"
 	"regexp"
 	"runtime"
+	"strings"
 	"sync"
 	"time"
 
@@ -24,12 +26,14 @@ type appDeps struct {
 	mu        sync.Mutex
 	available string     // the tag of a newer release, or ""
 	updating  sync.Mutex // held while an update downloads
+	chooser   sync.Mutex // held while a folder dialog is open
 }
 
-// registerApp registers /api/env, /api/settings, /api/quit, and /api/update.
+// registerApp registers /api/env, /api/folder/choose, /api/settings, /api/quit, and /api/update.
 func (s *Server) registerApp(mux *http.ServeMux) {
 	s.app = appDeps{quit: make(chan struct{})}
 	mux.HandleFunc("GET /api/env", s.getEnv)
+	mux.HandleFunc("POST /api/folder/choose", s.chooseFolder)
 	mux.HandleFunc("GET /api/settings", s.getSettings)
 	mux.HandleFunc("PUT /api/settings", s.putSettings)
 	mux.HandleFunc("POST /api/quit", s.postQuit)
@@ -166,10 +170,11 @@ func (s *Server) getEnv(w http.ResponseWriter, r *http.Request) {
 		latexmk = tool{true, toolVersion(p, "-v")}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"platform": runtime.GOOS,
-		"git":      git,
-		"latexmk":  latexmk,
-		"synctex":  map[string]bool{"found": s.build.find("synctex") != ""},
+		"platform":      runtime.GOOS,
+		"git":           git,
+		"latexmk":       latexmk,
+		"synctex":       map[string]bool{"found": s.build.find("synctex") != ""},
+		"folderChooser": map[string]bool{"found": folderDialog() != nil},
 	})
 }
 
@@ -194,5 +199,68 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "internal", err.Error())
 	default:
 		writeJSON(w, http.StatusOK, next)
+	}
+}
+
+// windowsDialog shows the folder dialog and prints the chosen path. The
+// dialog's owner is an unshown topmost form, so that it opens in front of the
+// browser.
+const windowsDialog = `[Console]::OutputEncoding = [Text.Encoding]::UTF8
+Add-Type -AssemblyName System.Windows.Forms
+$dialog = New-Object System.Windows.Forms.FolderBrowserDialog
+$dialog.SelectedPath = [Environment]::GetFolderPath('UserProfile')
+$owner = New-Object System.Windows.Forms.Form -Property @{TopMost = $true}
+if ($dialog.ShowDialog($owner) -eq 'OK') { [Console]::Out.Write($dialog.SelectedPath) }`
+
+// folderDialog is the command that shows the system folder dialog, starting in
+// the home folder, or nil when there is no dialog program. See "The folder
+// chooser" in specs/architecture.md. Nothing from a request reaches it.
+func folderDialog() *exec.Cmd {
+	home, _ := os.UserHomeDir()
+	var cmd *exec.Cmd
+	switch runtime.GOOS {
+	case "darwin":
+		cmd = exec.Command("osascript", "-e", "POSIX path of (choose folder default location (path to home folder))")
+	case "windows":
+		cmd = exec.Command("powershell.exe", "-NoProfile", "-STA", "-Command", windowsDialog)
+	default:
+		if p, err := exec.LookPath("zenity"); err == nil {
+			cmd = exec.Command(p, "--file-selection", "--directory", "--filename="+home+"/")
+		} else if p, err := exec.LookPath("kdialog"); err == nil {
+			cmd = exec.Command(p, "--getexistingdirectory", home)
+		} else {
+			return nil
+		}
+	}
+	cmd.Dir = home
+	return cmd
+}
+
+// chooseFolder opens the folder dialog and answers the folder chosen, or ""
+// when the dialog is closed without choosing. It has no timeout: the user may
+// take any time to choose.
+func (s *Server) chooseFolder(w http.ResponseWriter, r *http.Request) {
+	cmd := folderDialog()
+	if cmd == nil {
+		writeError(w, http.StatusFailedDependency, "chooser_missing", "Revisions found no folder dialog on this computer. Type the folder's path instead.")
+		return
+	}
+	if !s.app.chooser.TryLock() {
+		writeError(w, http.StatusConflict, "chooser_open", "A folder dialog is already open.")
+		return
+	}
+	defer s.app.chooser.Unlock()
+	out, err := cmd.Output()
+	path := strings.TrimRight(string(out), "\r\n")
+	var exit *exec.ExitError
+	switch {
+	case err != nil && !errors.As(err, &exit):
+		writeError(w, http.StatusInternalServerError, "chooser_failed", "The folder dialog could not be opened: "+err.Error())
+	case path == "": // each program prints nothing when the dialog is closed
+		writeJSON(w, http.StatusOK, map[string]string{"path": ""})
+	case err != nil:
+		writeError(w, http.StatusInternalServerError, "chooser_failed", "The folder dialog failed: "+strings.TrimSpace(string(exit.Stderr)))
+	default:
+		writeJSON(w, http.StatusOK, map[string]string{"path": path})
 	}
 }

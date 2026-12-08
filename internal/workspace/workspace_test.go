@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -119,6 +120,22 @@ func TestClone(t *testing.T) {
 	for _, parts := range [][3]string{{"github.com", "owner", "absent"}, {"github.com", "..", "name"}} {
 		if _, _, err := p.Clone(parts[0], parts[1], parts[2]); !errors.Is(err, ErrNotFound) {
 			t.Errorf("Clone(%v) error = %v, want ErrNotFound", parts, err)
+		}
+	}
+}
+
+// A local-only project's folder name becomes a valid id segment.
+func TestLocalIDFolderName(t *testing.T) {
+	long := strings.Repeat("a", 99) + ".b"
+	for base, want := range map[string]string{
+		"thesis": "thesis", "Thèse 2.": "Th-se-2", "...": "-", long: strings.Repeat("a", 99),
+	} {
+		id := LocalID(filepath.Join(t.TempDir(), base))
+		if id.Name != want || id.Host != "local" || len(id.Owner) != 8 {
+			t.Errorf("LocalID(.../%s) = %s, want local/<8 hex>/%s", base, id, want)
+		}
+		if _, err := ParseRepoID(id.String()); err != nil {
+			t.Errorf("%s does not parse: %v", id, err)
 		}
 	}
 }

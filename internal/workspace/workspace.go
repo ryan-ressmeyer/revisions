@@ -4,6 +4,8 @@
 package workspace
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"os"
@@ -79,6 +81,23 @@ func ParseRepoID(s string) (RepoID, error) {
 }
 
 func (id RepoID) String() string { return id.Host + "/" + id.Owner + "/" + id.Name }
+
+// Local reports a local-only project, which has no host.
+func (id RepoID) Local() bool { return id.Host == "local" }
+
+var unsafe = regexp.MustCompile(`[^A-Za-z0-9._-]`)
+
+// LocalID is the id of the local-only project in dir, an absolute path
+// without symbolic links: local/<path hash>/<folder>.
+func LocalID(dir string) RepoID {
+	sum := sha256.Sum256([]byte(dir))
+	name := unsafe.ReplaceAllString(filepath.Base(dir), "-")
+	name = strings.TrimRight(name[:min(len(name), 100)], ".")
+	if name == "" {
+		name = "-"
+	}
+	return RepoID{Host: "local", Owner: hex.EncodeToString(sum[:4]), Name: name}
+}
 
 // CloneDir is where the repository's clone lives: the folder the user linked,
 // or else its place under Home. It does not check that the clone exists.

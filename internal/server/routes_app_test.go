@@ -5,7 +5,9 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"sync/atomic"
@@ -74,7 +76,8 @@ type envBody struct {
 		Found   bool
 		Version string
 	}
-	Synctex struct{ Found bool }
+	Synctex       struct{ Found bool }
+	FolderChooser struct{ Found bool } `json:"folderChooser"`
 }
 
 func TestEnvReportsPlatformAndTools(t *testing.T) {
@@ -224,4 +227,88 @@ func TestCheckForUpdatesAsksAtOnce(t *testing.T) {
 	if got := offered(); !maps.Equal(got, newer) {
 		t.Fatalf("a failed check changed the offer: got %v, want %v", got, newer)
 	}
+}
+
+// fakeDialog puts a zenity that is the program text on PATH, ahead of any
+// real one, so no test opens a dialog. Other platforms run their own dialog
+// program, which no test replaces.
+func fakeDialog(t *testing.T, program string) {
+	t.Helper()
+	if runtime.GOOS != "linux" {
+		t.Skip("the folder dialog is replaced only on Linux")
+	}
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "zenity"), []byte(program), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+}
+
+func choose(t *testing.T, s *Server) string {
+	t.Helper()
+	return decode[struct{ Path string }](t, api(t, s, "POST", "/api/folder/choose", nil)).Path
+}
+
+// Scenario: Choose a folder.
+func TestChooseAFolder(t *testing.T) {
+	s := newTestServer(t)
+	fakeDialog(t, "#!/bin/sh\nprintf '%s\\n' '/home/ada/My papers/thesis'\n")
+	if env := decode[envBody](t, api(t, s, "GET", "/api/env", nil)); !env.FolderChooser.Found {
+		t.Fatalf("env %+v: no folder chooser", env)
+	}
+	if got := choose(t, s); got != "/home/ada/My papers/thesis" {
+		t.Fatalf("chose %q", got)
+	}
+}
+
+// Scenario: Close the dialog.
+func TestCloseTheFolderDialog(t *testing.T) {
+	s := newTestServer(t)
+	fakeDialog(t, "#!/bin/sh\necho 'Gtk-Message: GtkDialog mapped without a transient parent' >&2\nexit 1\n")
+	if got := choose(t, s); got != "" {
+		t.Fatalf("chose %q", got)
+	}
+}
+
+// Scenario: No dialog program.
+func TestNoFolderDialogProgram(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("macOS and Windows always have a folder dialog")
+	}
+	s := newTestServer(t)
+	t.Setenv("PATH", t.TempDir())
+	if env := decode[envBody](t, api(t, s, "GET", "/api/env", nil)); env.FolderChooser.Found {
+		t.Fatalf("env %+v: a folder chooser with an empty PATH", env)
+	}
+	wantError(t, api(t, s, "POST", "/api/folder/choose", nil), 424, "chooser_missing")
+}
+
+func TestOneFolderDialogAtATime(t *testing.T) {
+	s := newTestServer(t)
+	started, done := filepath.Join(t.TempDir(), "started"), filepath.Join(t.TempDir(), "done")
+	t.Setenv("STARTED", started)
+	t.Setenv("DONE", done)
+	t.Cleanup(func() { os.WriteFile(done, nil, 0o644) }) // lets a stuck dialog end
+	fakeDialog(t, "#!/bin/sh\ntouch \"$STARTED\"\nwhile [ ! -e \"$DONE\" ]; do sleep 0.02; done\necho /home/ada/thesis\n")
+	first := make(chan *httptest.ResponseRecorder, 1)
+	go func() { first <- api(t, s, "POST", "/api/folder/choose", nil) }()
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if _, err := os.Stat(started); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the dialog did not open")
+		}
+	}
+	wantError(t, api(t, s, "POST", "/api/folder/choose", nil), 409, "chooser_open")
+	os.WriteFile(done, nil, 0o644)
+	if got := decode[struct{ Path string }](t, <-first).Path; got != "/home/ada/thesis" {
+		t.Fatalf("first dialog chose %q", got)
+	}
+}
+
+func TestFolderDialogThatFails(t *testing.T) {
+	s := newTestServer(t)
+	fakeDialog(t, "#!/nonexistent/sh\n")
+	wantError(t, api(t, s, "POST", "/api/folder/choose", nil), 500, "chooser_failed")
 }

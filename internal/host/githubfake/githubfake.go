@@ -117,6 +117,17 @@ func (f *Fake) Requests(route string) int {
 	return f.requests[route]
 }
 
+// Total counts every request served so far.
+func (f *Fake) Total() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	n := 0
+	for _, c := range f.requests {
+		n += c
+	}
+	return n
+}
+
 // AddPull records an existing pull request on repo and returns its number.
 // When the bare repository has the head commit, refs/pull/<n>/head points at
 // it; a test may push a fork's head there itself later.

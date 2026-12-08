@@ -78,24 +78,34 @@ func (s *Server) registerGit(mux *http.ServeMux) {
 			h(w, r, id, dir)
 		})
 	}
+	// remote routes reach origin or GitHub, which a local-only project never does.
+	remote := func(h gitHandler) gitHandler {
+		return func(w http.ResponseWriter, r *http.Request, id workspace.RepoID, dir string) {
+			if id.Local() {
+				writeError(w, http.StatusConflict, "local_only", "Revisions doesn't send or receive changes for this project. Push and pull with Git.")
+				return
+			}
+			h(w, r, id, dir)
+		}
+	}
 	mux.HandleFunc("GET "+R+"/git/status", read(s.writeStatus))
 	mux.HandleFunc("GET "+R+"/git/diff", read(s.gitDiff))
 	mux.HandleFunc("GET "+R+"/git/log", read(s.gitLog))
 	mux.HandleFunc("GET "+R+"/git/commits/{sha}", read(s.gitShow))
 	mux.HandleFunc("POST "+R+"/git/commit", change(s.gitCommit))
-	mux.HandleFunc("POST "+R+"/git/fetch", change(s.gitFetch))
-	mux.HandleFunc("POST "+R+"/git/pull", change(s.gitPull))
+	mux.HandleFunc("POST "+R+"/git/fetch", change(remote(s.gitFetch)))
+	mux.HandleFunc("POST "+R+"/git/pull", change(remote(s.gitPull)))
 	mux.HandleFunc("POST "+R+"/git/merge/abort", change(s.gitMergeAbort))
-	mux.HandleFunc("POST "+R+"/git/push", change(s.gitPush))
-	mux.HandleFunc("GET "+R+"/git/force-push/preview", change(s.gitForcePreview)) // it fetches
-	mux.HandleFunc("POST "+R+"/git/force-push", change(s.gitForcePush))
+	mux.HandleFunc("POST "+R+"/git/push", change(remote(s.gitPush)))
+	mux.HandleFunc("GET "+R+"/git/force-push/preview", change(remote(s.gitForcePreview))) // it fetches
+	mux.HandleFunc("POST "+R+"/git/force-push", change(remote(s.gitForcePush)))
 	mux.HandleFunc("POST "+R+"/git/branches", change(s.gitBranch))
 	mux.HandleFunc("POST "+R+"/git/checkout", change(s.gitCheckout))
 	mux.HandleFunc("GET "+R+"/git/discard/preview", read(s.gitDiscardPreview))
 	mux.HandleFunc("POST "+R+"/git/discard", change(s.gitDiscard))
 	mux.HandleFunc("GET "+R+"/git/branches/delete/preview", read(s.gitDeletePreview))
 	mux.HandleFunc("POST "+R+"/git/branches/delete", change(s.gitDeleteBranch))
-	mux.HandleFunc("POST "+R+"/pulls", change(s.createPull))
+	mux.HandleFunc("POST "+R+"/pulls", change(remote(s.createPull)))
 	mux.HandleFunc("POST "+R+"/reveal", read(s.revealFolder))
 	mux.HandleFunc("GET "+R+"/remove/preview", read(s.removePreview))
 	mux.HandleFunc("POST "+R+"/remove", change(s.removeRepo))
@@ -242,6 +252,13 @@ func (s *Server) writeStatus(w http.ResponseWriter, r *http.Request, id workspac
 		}
 		body.Snapshot = &snapshot{Subject: c.Subject, Date: c.Date, ReturnTo: branchOrNull(gitx.ReturnBranch(r.Context(), dir))}
 	}
+	body.Finished = []finishedBranch{}
+	body.DefaultBranch = branchOrNull(gitx.DefaultBranch(r.Context(), dir))
+	if id.Local() {
+		// Nothing is removed or pushed from here, so GitHub is not asked.
+		writeJSON(w, http.StatusOK, body)
+		return
+	}
 	skip := ""
 	if st.Dirty() {
 		skip = st.Branch
@@ -251,13 +268,11 @@ func (s *Server) writeStatus(w http.ResponseWriter, r *http.Request, id workspac
 		gitFailed(w, err)
 		return
 	}
-	body.Finished = []finishedBranch{}
 	for _, f := range finished {
 		// Every commit of a finished branch is kept on GitHub, so its
 		// deletion preview lists none.
 		body.Finished = append(body.Finished, finishedBranch{Name: f.Name, Pull: f.Pull, Fingerprint: deletionFingerprint(f.Head, nil)})
 	}
-	body.DefaultBranch = branchOrNull(gitx.DefaultBranch(r.Context(), dir))
 	// Signed out or offline, pushing is not on offer.
 	token, err := s.hostToken(r.Context())
 	if err == nil {
@@ -291,14 +306,18 @@ func (s *Server) gitLog(w http.ResponseWriter, r *http.Request, id workspace.Rep
 		gitFailed(w, err)
 		return
 	}
-	// The graph is still worth showing signed out or offline, without pull requests.
+	// The graph is still worth showing signed out or offline, without pull
+	// requests. A local-only project has none to show.
 	pulls := []host.PullRequest{}
-	token, authErr := s.hostToken(r.Context())
-	if authErr == nil {
-		list, err := s.auth.host.PullRequests(r.Context(), token, host.Repo{Owner: id.Owner, Name: id.Name})
-		authErr = s.hostFailure(r.Context(), token, err)
-		if authErr == nil {
-			pulls = list
+	var authErr error
+	if !id.Local() {
+		var token string
+		if token, authErr = s.hostToken(r.Context()); authErr == nil {
+			list, err := s.auth.host.PullRequests(r.Context(), token, host.Repo{Owner: id.Owner, Name: id.Name})
+			authErr = s.hostFailure(r.Context(), token, err)
+			if authErr == nil {
+				pulls = list
+			}
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"commits": commits, "pulls": pulls, "authError": problemFor(authErr)})
@@ -337,7 +356,18 @@ func (s *Server) gitCommit(w http.ResponseWriter, r *http.Request, id workspace.
 		badRequest(w, "Describe the change in a commit message.")
 		return
 	}
-	who := s.commitIdentity(r.Context()) // may ask GitHub, so before saves wait
+	var who gitx.Identity
+	if id.Local() {
+		// No GitHub account stands in for Git's own identity here.
+		name, _ := gitx.Run(r.Context(), dir, "config", "--get", "user.name")
+		email, _ := gitx.Run(r.Context(), dir, "config", "--get", "user.email")
+		if strings.TrimSpace(name) == "" || strings.TrimSpace(email) == "" {
+			writeError(w, http.StatusConflict, "no_identity", `Git doesn't know who you are, so nothing was committed. In a terminal, run git config --global user.name "Your Name" and git config --global user.email you@example.com, then commit again.`)
+			return
+		}
+	} else {
+		who = s.commitIdentity(r.Context()) // may ask GitHub, so before saves wait
+	}
 	if s.holdSaves(func() bool {
 		st, ok := onBranch(w, r, dir)
 		switch {

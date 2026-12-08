@@ -591,16 +591,15 @@ func (s *Server) link(w http.ResponseWriter, r *http.Request) {
 		notSetUp("it is not a Git repository.")
 		return
 	}
-	origin, err := gitx.Run(ctx, dir, "config", "--get", "remote.origin.url")
-	if err != nil {
-		notSetUp("its repository has no origin remote. Revisions needs origin to be the repository on GitHub.")
-		return
-	}
-	repo, err := s.auth.host.ParseRemote(strings.TrimSpace(origin))
-	id, idErr := workspace.NewRepoID(s.auth.host.Name(), repo.Owner, repo.Name)
-	if err != nil || idErr != nil {
-		notSetUp("its origin remote is not a repository on GitHub.")
-		return
+	// A repository on GitHub is that repository's clone; anything else,
+	// including no origin at all, is a local-only project.
+	id := workspace.LocalID(dir)
+	if origin, err := gitx.Run(ctx, dir, "config", "--get", "remote.origin.url"); err == nil {
+		if repo, err := s.auth.host.ParseRemote(strings.TrimSpace(origin)); err == nil {
+			if gh, err := workspace.NewRepoID(s.auth.host.Name(), repo.Owner, repo.Name); err == nil {
+				id = gh
+			}
+		}
 	}
 
 	s.git.mu.Lock()
