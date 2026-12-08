@@ -528,18 +528,15 @@ describe.each(engines)("with %s", (engine) => {
 	}, 120_000);
 
 	test("text deleted inside a comment and the old text of a replacement are struck, and the comment keeps its highlight", () => {
+		const deleted = `deleted words${units ? " \\SI{3}{\\metre}" : ""}`;
 		const doc = natbibDoc([
 			`A replaced citation ${fragile} here.`,
 			"",
-			"Some deleted words \\SI{3}{\\metre} in highlighted text.",
+			`Some ${deleted} in highlighted text.`,
 		]);
 		doc.apply(prepared(doc.text, gale));
-		doc.comment(
-			"Some deleted words \\SI{3}{\\metre} in highlighted text",
-			"GH",
-			"c",
-		);
-		doc.replace("deleted words \\SI{3}{\\metre}", "", "GH");
+		doc.comment(`Some ${deleted} in highlighted text`, "GH", "c");
+		doc.replace(deleted, "", "GH");
 		doc.replace(fragile, "a newer study", "GH");
 		const built = build(engine, doc.text, undefined, 2);
 		expect(built.status, `${doc.text}\n${built.log}`).toBe(0);
