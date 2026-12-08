@@ -40,7 +40,7 @@ The old repository is read-only evidence of earlier choices. It is not a feature
 
 **Builds.** `latexmk` chooses between Biber and BibTeX. Figures must be in a format the engine reads natively. EPS and SVG conversion need shell escape, which is disabled, so they are unsupported [7].
 
-**Git host seam.** GitHub is the only host in v1. Host-specific operations, including sign-in, URL parsing, and pull-request creation, sit behind a narrow interface so that hosts such as Forgejo can be added later [1, Q12].
+**Git host seam.** GitHub is the only host in v1. Host-specific operations, including sign-in, URL parsing, and pull-request creation, sit behind a narrow interface so that hosts such as Forgejo can be added later [1, Q12]. A repository that is not on GitHub, or has no remote, can still be linked from Home as a local-only project, which Revisions edits, builds, and commits but never sends or receives. `specs/git-workflow.md` describes local-only projects [33].
 
 **Non-goals.** Version 1 excludes the following [1, Q24–Q25]:
 
@@ -57,7 +57,7 @@ The old repository is read-only evidence of earlier choices. It is not a feature
 
 - signed desktop installers;
 - in-browser WebAssembly (WASM) compilation;
-- Git hosts other than GitHub;
+- Git hosts other than GitHub, beyond linking their repositories as local-only projects;
 - a static share page, hosted on kamaji, that turns a shared URL into a one-click open button.
 
 **Definition of the first usable version.** The first collaborator, starting from a Mac with nothing preinstalled, installs Revisions and its prerequisites from written instructions without the author's help. They then complete the journey above against a real manuscript repository. OpenIrisDPI is the reference and test repository, and a private manuscript repository is the working repository [1, Q33–Q35].
@@ -832,3 +832,4 @@ Overleaf also checks spelling in the browser with Hunspell and offers correction
 - [30] The owner's report of 2026-12-07 that switching between Rich text and Source lost the cursor and left the view far from the text being read, so that every switch needed scrolling, and the owner's wish for a mark showing where the cursor is after a switch; and the owner's ask of the same day to check the Markup toggle and fix it the same way, after it was found to move the cursor's line about a third of the editor and lose the cursor too.
 - [31] The owner's report of 2026-12-07 of a collaborator's trouble with tracked changes in Rich text: deleting a sentence that held a macro and a comment gave a message and went in untracked, and text typed in struck-out text was deleted along with it. Both were found to be edits that tracking refused and made plainly: a selection that crossed or held a comment's hidden markup, and typing inside a `\deleted`.
 - [32] The owner's report of 2026-12-08 that a tracked deletion holding `\parencite[…]`, `\citep[…][…]`, `\SI` or `\qty` stopped the build, found to be because `changes` strikes deleted text with ulem's `\sout`, which also stops on natbib's citations without options once they resolve. The owner chose a strike drawn from where the deletion starts and ends over refusing to track such deletions or showing deleted text without a strike, and, once a strike and a highlight that cross a page break were found to cover footnotes and floats, chose to fix both together.
+- [33] `notes/grill-local-projects-01.md`. Interview on linking repositories that are not on GitHub as local-only projects, and on Choose folder…, 2026-12-08, with the estimate of full Forgejo support that preceded it.

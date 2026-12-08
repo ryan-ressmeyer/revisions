@@ -2,7 +2,7 @@
 
 ## Summary
 
-This spec defines how a collaborator reads history, revises, keeps unfinished work, receives co-authors' changes, shares revisions, and tidies up. Revisions uses ordinary Git behind a small set of controls. A commit is the only way to keep unfinished work. One prompt commits or discards uncommitted changes and then completes the move they blocked. Finished branches are found through GitHub's pull-request references and removed with one click. `specs/overview.md` keeps the product overview and GitHub sign-in.
+This spec defines how a collaborator reads history, revises, keeps unfinished work, receives co-authors' changes, shares revisions, and tidies up. Revisions uses ordinary Git behind a small set of controls. A commit is the only way to keep unfinished work. One prompt commits or discards uncommitted changes and then completes the move they blocked. Finished branches are found through GitHub's pull-request references and removed with one click. A repository that is not on GitHub links as a local-only project, which Revisions never sends or receives. `specs/overview.md` keeps the product overview and GitHub sign-in.
 
 ## Motivation
 
@@ -32,6 +32,8 @@ Three gaps in the released workflow shape this spec:
 
 **Finishing.** After the author merges a pull request and deletes its branch on GitHub, the collaborator's copy of that branch is finished. Revisions notices on its next check and offers to remove it, saying that everything on it is kept on GitHub. One click removes it; nothing is removed without that click. Any other local branch can be deleted after a confirmation that lists the commits that exist only on it [1, Q5, Q6].
 
+**Local-only projects.** A manuscript whose repository is not on GitHub, such as one on a self-hosted Forgejo server or one that has never left the computer, can still be linked from Home, by typing its folder's path or with Choose folder…, which opens the system's folder dialog. Revisions edits, builds, and commits it like any other project but never sends or receives its changes: the author pushes and pulls with Git. The top bar still counts commits not yet pushed to `origin`, and the history shows the `origin` branches as Git last fetched them [10, Q1–Q3].
+
 ## Reference-level explanation
 
 ### Terms
@@ -42,6 +44,7 @@ Three gaps in the released workflow shape this spec:
 - **Unsent commits.** Commits reachable from the current branch and from no remote-tracking branch or pull-request reference.
 - **Kept on GitHub.** Reachable from a remote-tracking branch or a pull-request reference, as of the last fetch.
 - **Finished branch.** A local branch whose GitHub branch was removed, whose commits are all kept on GitHub, and which has no uncommitted changes when it is the current branch.
+- **Local-only project.** A linked repository whose `origin` is not a repository on GitHub, or which has no `origin`.
 
 ### The move prompt
 
@@ -98,6 +101,12 @@ Leaving a project for Home saves pending text first. A dialog whose action is ru
 
 Text typed in one window while another window switches branch is saved onto the new branch as an uncommitted change, visible in the editor and in Changes & history. This matches how Git carries uncommitted edits across a switch, and is accepted [1, Q14].
 
+### Local-only projects
+
+A local-only project's identity comes from its folder, not from its `origin`. A remote that is not on GitHub has no shared link Revisions can open, so nothing needs to find the project by its remote, and a repository with no `origin` has nothing else to go by. Two folders holding copies of one remote are therefore two projects. The repository id is in `specs/architecture.md`.
+
+Everything Revisions shows about `origin` in a local-only project comes from the copy: the remote-tracking branches as the author's last fetch or push outside Revisions left them. Unsent commits are counted the same way as in any project, so ↑ goes away once the author pushes with Git. Commits waiting on `origin` are not counted, because a count that only a fetch outside Revisions can update would look current when it is not [10, Q3].
+
 ## Requirements
 
 ### Requirement: Open a shared GitHub URL
@@ -121,7 +130,7 @@ Revisions SHALL accept a GitHub commit, branch, or pull-request URL and bring a 
 
 ### Requirement: Link a folder on this computer
 
-Home SHALL accept the path of a folder that already holds a Git repository outside the Revisions folder, so that a manuscript kept and used elsewhere opens without a second clone. A folder inside a repository SHALL link the whole repository. The repository's `origin` SHALL name the repository on GitHub, over HTTPS or SSH, and SHALL decide the repository it is. Linking SHALL need neither sign-in nor GitHub. From then on Revisions SHALL treat the folder as that repository's clone everywhere, including when a link to the repository is opened, and Home SHALL list it with its folder. Revisions SHALL reach an SSH `origin` over HTTPS with the signed-in account, as it does every clone, and SHALL leave the repository's Git configuration unchanged. A folder that does not exist, is not a Git repository, or has no `origin` on GitHub SHALL be refused with a plain explanation that it is not set up correctly, and nothing SHALL be linked. A repository that already has a copy in another folder on this computer SHALL be refused, naming that folder [6].
+Home SHALL accept the path of a folder that already holds a Git repository outside the Revisions folder, so that a manuscript kept and used elsewhere opens without a second clone. A folder inside a repository SHALL link the whole repository. Linking SHALL need neither sign-in nor GitHub. When the repository's `origin` names a repository on GitHub, over HTTPS or SSH, it SHALL decide the repository it is. From then on Revisions SHALL treat the folder as that repository's clone everywhere, including when a link to the repository is opened, and Home SHALL list it with its folder. Revisions SHALL reach an SSH `origin` over HTTPS with the signed-in account, as it does every clone, and SHALL leave the repository's Git configuration unchanged. Any other repository, whose `origin` is on another host or is a path, or which has no `origin`, SHALL be linked as a local-only project, as Local-only projects describes [10, Q2]. A folder that does not exist or is not a Git repository SHALL be refused with a plain explanation that it is not set up correctly, and nothing SHALL be linked. A GitHub repository that already has a copy in another folder on this computer SHALL be refused, naming that folder [6].
 
 #### Scenario: Link a folder
 
@@ -135,17 +144,77 @@ Home SHALL accept the path of a folder that already holds a Git repository outsi
 
 #### Scenario: Folder not set up correctly
 
-- WHEN the user links a folder that is missing, is not a Git repository, has no `origin`, or has an `origin` that is not on GitHub
+- WHEN the user links a folder that is missing or is not a Git repository
 - THEN Revisions says the folder is not set up correctly and why, and links nothing
 
 #### Scenario: Repository already on this computer
 
-- WHEN the user links a folder whose repository Revisions already holds in another folder
+- WHEN the user links a folder whose GitHub repository Revisions already holds in another folder
 - THEN Revisions refuses and names the folder that holds it
+
+### Requirement: Choose a folder to link
+
+Beside the path box for linking a folder, Home SHALL show a Choose folder… button that opens the operating system's folder dialog, starting in the user's home folder: `choose folder` through `osascript` on macOS, PowerShell's `FolderBrowserDialog` on Windows, and `zenity`, or else `kdialog`, on Linux. Choosing a folder SHALL put its absolute path in the path box and SHALL NOT link it; the user then presses Link. Closing the dialog without choosing SHALL change nothing. While the dialog is open the button SHALL be disabled, and at most one dialog SHALL be open. When no dialog program is found, Home SHALL NOT show the button, and the path box SHALL work as before [10, Q1, Q4].
+
+#### Scenario: Choose a folder
+
+- WHEN the user presses Choose folder… and picks a folder in the dialog
+- THEN the path box holds the folder's absolute path, and nothing is linked until the user presses Link
+
+#### Scenario: Close the dialog
+
+- WHEN the user presses Choose folder… and closes the dialog without choosing
+- THEN the path box is as it was, and nothing is linked
+
+#### Scenario: No dialog program
+
+- WHEN Revisions runs on Linux without `zenity` or `kdialog`
+- THEN Home shows no Choose folder… button, and linking by typed path works as before
+
+### Requirement: Local-only projects
+
+A local-only project SHALL be identified by its folder, so that two folders holding copies of one remote link as two projects, and linking a folder already linked SHALL open the project it already is. Revisions SHALL NOT contact any remote for a local-only project: it SHALL run no Git command that uses the network and make no call to GitHub on its behalf. It SHALL keep everything that works on the copy alone: editing, saving, building, SyncTeX, comments and tracked changes, the spell checker, Commit… and its review, creating, switching, and deleting branches, View this version, discarding changes, and committing or undoing a merge already in progress. It SHALL show what Git already knows about `origin`: its branches in the commit graph, which can be checked out as any branch that exists only on the remote can, and ↑N on the top bar's chip for unsent commits, whose tooltip SHALL say that N commits are not pushed to `origin` [10, Q3].
+
+In a local-only project Revisions SHALL NOT offer Send, Get latest, Pull request…, Force-push…, or the removal of finished branches. It SHALL NOT check for changes on opening, on focus, or periodically. It SHALL NOT show ↓, the crossed-out cloud, when GitHub was last reached, open pull requests in the history, the note that sharing needs write access, or a sign-in or reconnect notice. In their place Changes & history SHALL say: "Local only: Revisions doesn't send or receive changes for this project. Push and pull with Git." Home SHALL mark the project Local only. Commits SHALL use Git's own identity; when Git has none, Revisions SHALL refuse the commit with a plain explanation of how to set `user.name` and `user.email` and SHALL NOT use a GitHub address [10, Q4]. A local-only project SHALL stay local-only when its `origin` changes; unlinking and linking it again decides afresh. Where this requirement and Check GitHub for changes, Where the work stands, Send and open a pull request, Tidy finished branches, or Git operations differ, this requirement SHALL apply.
+
+#### Scenario: Link a repository on another host
+
+- WHEN the user links a folder whose `origin` is `ssh://git@git.example.org:2222/ada/thesis.git`
+- THEN Home lists it as Local only with its folder, and the project opens without sign-in
+
+#### Scenario: Link a repository with no remote
+
+- WHEN the user links a folder whose repository has no `origin`
+- THEN the project opens as a local-only project, and editing, building, and committing work
+
+#### Scenario: Nothing reaches the network
+
+- WHEN a local-only project is open, signed in or signed out, and the page regains focus or 5 minutes pass
+- THEN Send, Get latest, Pull request…, and Force-push… are absent, the chip shows neither ↓ nor the cloud, Changes & history says Revisions doesn't send or receive changes for this project, and Revisions runs no Git network command and makes no call to GitHub
+
+#### Scenario: Commits not pushed
+
+- WHEN the user commits twice in a local-only project whose branch tracks `origin/main`, and then pushes with Git outside Revisions
+- THEN the chip shows ↑2 with a tooltip saying 2 commits are not pushed to `origin`, and after the push the chip shows no ↑
+
+#### Scenario: A branch fetched outside Revisions
+
+- WHEN the user fetched `origin/draft` with Git and checks it out from the commit graph of a local-only project
+- THEN Revisions creates a local `draft` that tracks `origin/draft`, without contacting `origin`
+
+#### Scenario: No Git identity
+
+- WHEN the user commits in a local-only project and Git has no `user.name` or `user.email`
+- THEN Revisions commits nothing and explains how to set them
+
+#### Scenario: Two copies of one remote
+
+- WHEN the user links two folders that hold copies of the same repository on another host
+- THEN Home lists both as separate local-only projects, each with its folder
 
 ### Requirement: Manage a repository from Home
 
-Each repository Home lists SHALL have a menu with Show in folder, Copy path, Properties, and either Remove, for a copy in the Revisions folder, or Unlink, for a linked folder. Show in folder SHALL open the repository's folder in the system file manager. Copy path SHALL put the folder's absolute path on the clipboard. Properties SHALL show the repository with a link to it on GitHub, whether it is a copy in the Revisions folder or a linked folder, the folder, the `origin` remote as Git stores it, the current branch or the snapshot on screen, the latest commit with its short id, subject, and date, the default branch, and how many files have uncommitted changes and how many commits on the current branch are not on GitHub. Remove and Unlink SHALL each say exactly what they will do and require one confirmation. Remove SHALL delete the copy's folder and SHALL list, before confirmation, every file with uncommitted changes and every commit on a local branch or HEAD that no GitHub branch or pull-request reference holds, because those are lost. Unlink SHALL only stop Revisions using the folder and SHALL leave the folder, its files, and its Git history as they are. Neither SHALL change GitHub. Revisions SHALL delete only a folder inside the Revisions folder, reached without symbolic links, and SHALL do nothing when what the confirmation showed has changed since. Both SHALL forget the repository's last PDF [7].
+Each repository Home lists SHALL have a menu with Show in folder, Copy path, Properties, and either Remove, for a copy in the Revisions folder, or Unlink, for a linked folder. Show in folder SHALL open the repository's folder in the system file manager. Copy path SHALL put the folder's absolute path on the clipboard. Properties SHALL show the repository with a link to it on GitHub, except for a local-only project, whether it is a copy in the Revisions folder, a linked folder, or a local-only project, the folder, the `origin` remote as Git stores it, the current branch or the snapshot on screen, the latest commit with its short id, subject, and date, the default branch, and how many files have uncommitted changes and how many commits on the current branch are not on GitHub, or for a local-only project not pushed to `origin`. Remove and Unlink SHALL each say exactly what they will do and require one confirmation. Remove SHALL delete the copy's folder and SHALL list, before confirmation, every file with uncommitted changes and every commit on a local branch or HEAD that no GitHub branch or pull-request reference holds, because those are lost. Unlink SHALL only stop Revisions using the folder and SHALL leave the folder, its files, and its Git history as they are. Neither SHALL change GitHub. Revisions SHALL delete only a folder inside the Revisions folder, reached without symbolic links, and SHALL do nothing when what the confirmation showed has changed since. Both SHALL forget the repository's last PDF [7].
 
 #### Scenario: Show in folder and copy path
 
@@ -494,6 +563,16 @@ Force-push SHALL list the remote commits it will erase and SHALL use `--force-wi
 
 **Removing finished branches automatically.** Rejected. Removal always takes a click [1, Q6].
 
+**Full Forgejo support.** Sign-in, sending, receiving, and pull requests against a self-hosted Forgejo server, as a second host behind the host seam. Deferred: the server and the UI assume one host and one account, the owner's Forgejo offers no device flow, and a server reachable only on a private network cannot serve a collaborator opening a shared link, so local-only linking covers the need [10].
+
+**A local-only project that sends and receives with the user's own Git credentials.** Would give Send and Get latest without sign-in, but every network command now uses only the signed-in account's token. Not taken up; the author pushes and pulls with Git [10].
+
+**A local-only project's identity from its `origin`.** Reads `<host>/<owner>/<name>` from a URL on any host. Rejected because a repository with no `origin`, or with a path as its `origin`, would need a second rule [10, Q4].
+
+**Hiding the remote entirely in a local-only project.** No ↑ and no `origin` branches. Rejected because the author would lose the reminder that commits are not pushed [10, Q3].
+
+**Searching the home folder for manuscripts, or a folder browser in the page.** Both work alike on every platform without extra programs. The search can be slow, misses deeper folders, and can set off macOS's permission prompts; the browser means building a file dialog. The system's own dialog was chosen [10, Q1].
+
 **A checkout identity on every save.** Built in the earlier attempt to stop a late save from crossing a switch. Dropped to keep the save contract. A stress test then found the cases that the save ordering in this spec closes [1, Q8, Q14].
 
 **Pausing typing while a switch runs.** Would help only slow switches in one window, and none of the cases the stress test found at normal speed [1, Q14].
@@ -518,7 +597,7 @@ Force-push SHALL list the remote commits it will erase and SHALL use `--force-wi
 
 ## Unresolved questions
 
-None.
+- Whether each platform's folder dialog can be brought in front of the browser, particularly on Windows, is to be checked during implementation [10].
 
 ## Sources
 
@@ -531,3 +610,4 @@ None.
 - [7] The owner's request of 2026-11-22 for a menu on each repository on Home with Show in folder, Copy path, Properties, and Remove or Unlink, with a confirmation that says exactly what removing or unlinking will do.
 - [8] `notes/grill-commit-review-01.md`. Interview on the commit review window and the top bar's ↑ and ↓, 2026-11-26 to 2026-11-27. Q numbers refer to its questions.
 - [9] `notes/grill-word-diff-01.md`. Follow-up on marking changed words in a diff, 2026-11-27. Q numbers refer to its questions.
+- [10] `notes/grill-local-projects-01.md`. Interview on local-only projects and Choose folder…, 2026-12-08. Q numbers refer to its questions.
