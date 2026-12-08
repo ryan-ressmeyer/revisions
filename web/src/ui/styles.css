@@ -960,6 +960,13 @@ dialog::backdrop {
 	font-size: 0.85rem;
 }
 
+/* CodeMirror is never told the scheme, so its light base theme paints these white. */
+.editor .cm-panels .cm-textfield,
+.editor .cm-panels .cm-button {
+	background: var(--surface);
+	border: 1px solid var(--border);
+}
+
 .editor .cm-searchMatch {
 	background: var(--warn-bg);
 	outline: 1px solid var(--warn);

@@ -254,3 +254,21 @@ test("Colour scheme: follows the system until chosen, applies at once, and holds
 	await page.getByRole("button", { name: "Save" }).click();
 	await expect.poll(theme).toBe("dark");
 });
+
+test("Colour scheme: the find and replace fields and buttons are dark in the dark scheme", async ({
+	page,
+}) => {
+	await page.emulateMedia({ colorScheme: "dark" });
+	await openPaper(page);
+	await page.getByRole("textbox", { name: "Source" }).click();
+	await page.keyboard.press("Control+f");
+	const surface = "rgb(33, 34, 37)";
+	for (const control of [
+		page.getByRole("textbox", { name: "Find" }),
+		page.getByRole("textbox", { name: "Replace" }),
+		page.getByRole("button", { name: "next", exact: true }),
+	]) {
+		await expect(control).toHaveCSS("background-color", surface);
+		await expect(control).toHaveCSS("background-image", "none");
+	}
+});
