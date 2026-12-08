@@ -272,6 +272,8 @@ Revisions SHALL use the author ID from its settings for `changes` markup, sugges
 
 Tracked changes SHALL be off by default and SHALL be toggled per session. While tracking is on, insertions, deletions, and replacements SHALL be written as `\added`, `\deleted`, and `\replaced`. Each tracked change SHALL offer Accept and Reject, and the editor SHALL offer Accept all and Reject all.
 
+In Rich text, a selection that crosses or holds comments and other tracked changes SHALL be tracked one visible piece at a time: text becomes `\deleted`, text already deleted stays as it is, the author's own inserted text is removed, and every comment and every other author's change keeps its markup. When a piece cannot be tracked, the whole edit SHALL go in plainly, as any edit that cannot be tracked does. Typing in deleted text, or in the old text of a replacement, SHALL be written as `\added` just outside it: before it when the cursor is at its start, after it otherwise [31].
+
 #### Scenario: Default plain edit
 
 - WHEN a user edits prose without turning tracking on
@@ -281,6 +283,16 @@ Tracked changes SHALL be off by default and SHALL be toggled per session. While 
 
 - WHEN tracking is on and the user replaces a word
 - THEN the source records a `\replaced` macro with the user's author ID
+
+#### Scenario: Deleting a commented sentence
+
+- WHEN tracking is on and the user deletes a sentence whose words carry a comment, then selects the struck-out sentence again with the space before it and deletes that
+- THEN the sentence is recorded as `\deleted` inside the comment's highlight, the space as a `\deleted` of its own, and the comment stays
+
+#### Scenario: Typing after deleted text
+
+- WHEN tracking is on and the user clicks at the end of struck-out text and types
+- THEN the typing is recorded as `\added` after the `\deleted`, not inside it
 
 #### Scenario: Accept all
 
@@ -811,3 +823,4 @@ Overleaf also checks spelling in the browser with Hunspell and offers correction
 - [28] The owner's request of 2026-12-05 that the review panel show the comment at the cursor without scrolling by hand, and that a comment's text be editable after it is entered; and the owner's choices of 2026-12-06 that every comment the panel shows be editable, hand-written ones included, since Git keeps every earlier version, and that leaving the edit box save it, so that it cannot stay open forgotten.
 - [29] The owner's request of 2026-12-07 that Ctrl+Enter in the new-comment box add the comment, after it was found to build the PDF instead because the build shortcut took the key first; the commit description had the same fault.
 - [30] The owner's report of 2026-12-07 that switching between Rich text and Source lost the cursor and left the view far from the text being read, so that every switch needed scrolling, and the owner's wish for a mark showing where the cursor is after a switch; and the owner's ask of the same day to check the Markup toggle and fix it the same way, after it was found to move the cursor's line about a third of the editor and lose the cursor too.
+- [31] The owner's report of 2026-12-07 of a collaborator's trouble with tracked changes in Rich text: deleting a sentence that held a macro and a comment gave a message and went in untracked, and text typed in struck-out text was deleted along with it. Both were found to be edits that tracking refused and made plainly: a selection that crossed or held a comment's hidden markup, and typing inside a `\deleted`.

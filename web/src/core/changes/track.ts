@@ -1,6 +1,7 @@
 // Tracked editing: what to apply instead of a user's edit while "Track
 // changes" is on.
 import { type Change, findChanges } from "../latex/changes";
+import type { Range } from "../latex/scan";
 import { applyEdits, type Edit, whyNotWrap } from "./changes";
 
 /** What to apply instead of a user's edit, from {@link trackEdit}. */
@@ -36,30 +37,90 @@ export interface TrackedEdit {
  *   cursor out of it.
  * - Replacing a selection gives `\replaced[id=<authorId>]{new}{old}` with
  *   the cursor at the end of the new text.
+ * - Typing in deleted text, or in the old text of a `\replaced`, goes in
+ *   just outside the macro: before it at the start of the text, after it
+ *   elsewhere.
+ *
+ * `hidden` is the markup the user cannot see (Rich mode's `changeMarkup`).
+ * An edit across it is tracked one visible piece at a time, from the right,
+ * with any inserted text in the first piece; the markup stays, and the
+ * result is one edit with the cursor where the first piece put it.
  *
  * Edits that cannot be wrapped so that the file still compiles come back as
  * the plain edit with `tracked: false`: see `whyNotWrap` for the rules
  * (preamble, math, comment options, cut markup, paragraph breaks,
  * environments, ranges that contain other changes), plus edits whose
- * inserted text would unbalance the macro or add a paragraph break.
+ * inserted text would unbalance the macro or add a paragraph break. One
+ * such piece makes the whole edit plain.
  */
 export function trackEdit(
 	text: string,
 	edit: Edit,
 	authorId: string,
 	forward = false,
+	hidden: readonly Range[] = [],
 ): TrackedEdit {
-	// ponytail: anything not covered above (a range spanning the author's own
-	// \added and other text, typing LaTeX markup one key at a time, edits in
-	// comment text) goes in untracked. Split such an edit into trackable
-	// pieces if users run into it.
-	return (
-		track(text, edit, authorId, forward) ?? {
-			edits: [edit],
-			cursor: edit.from + edit.insert.length,
-			tracked: false,
-		}
-	);
+	// ponytail: anything not covered above (in Source mode a range spanning
+	// the author's own \added and other text, typing LaTeX markup one key at
+	// a time, edits in comment text) goes in untracked.
+	const plain = {
+		edits: [edit],
+		cursor: edit.from + edit.insert.length,
+		tracked: false,
+	};
+	let out = text;
+	let last: TrackedEdit | undefined;
+	const all = pieces(edit, hidden);
+	for (const piece of all.reverse()) {
+		last = track(out, piece, authorId, forward);
+		if (!last) return plain;
+		out = applyEdits(out, last.edits);
+	}
+	if (!last) return plain;
+	if (all.length === 1) return last;
+	return { edits: diff(text, out), cursor: last.cursor, tracked: true };
+}
+
+// The parts of `edit` outside `hidden` (sorted), with the inserted text in
+// the first; the edit itself when nothing in it is hidden or all of it is.
+function pieces(edit: Edit, hidden: readonly Range[]): Edit[] {
+	const out: Edit[] = [];
+	let at = edit.from;
+	for (const h of hidden) {
+		if (h.from >= edit.to) break;
+		if (h.to <= at) continue;
+		if (h.from > at) out.push({ from: at, to: h.from, insert: "" });
+		at = h.to;
+	}
+	if (at === edit.from) return [edit];
+	if (at < edit.to) out.push({ from: at, to: edit.to, insert: "" });
+	const first = out[0];
+	if (!first) return [edit];
+	first.insert = edit.insert;
+	return out;
+}
+
+// `after` as one edit to `before`: what lies between their common start and
+// common end.
+function diff(before: string, after: string): Edit[] {
+	if (before === after) return [];
+	const max = Math.min(before.length, after.length);
+	let from = 0;
+	while (from < max && before[from] === after[from]) from++;
+	let end = 0;
+	while (
+		end < max - from &&
+		before[before.length - 1 - end] === after[after.length - 1 - end]
+	) {
+		end++;
+	}
+	return [
+		{
+			from,
+			to: before.length - end,
+			insert: after.slice(from, after.length - end),
+		},
+	];
 }
 
 function track(
@@ -97,6 +158,18 @@ function track(
 			return { edits: [], cursor, tracked: true };
 		}
 		return remove(text, changes, edit, me, forward);
+	}
+	// Text typed in struck-out text would go when the deletion is accepted.
+	const struck = changes.findLast((c) => {
+		const t = c.kind === "deleted" ? c.text : c.old;
+		return t && t.from <= from && to <= t.to;
+	});
+	if (struck) {
+		const at =
+			struck.kind === "deleted" && from === struck.text.from
+				? struck.from
+				: struck.to;
+		return track(text, { from: at, to: at, insert }, me, forward);
 	}
 	if (from === to) {
 		const prev = changes.find(

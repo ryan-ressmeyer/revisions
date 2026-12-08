@@ -3,7 +3,7 @@
 // Track changes is on the edit becomes changes markup (core's trackEdit).
 import { EditorState, type Extension, Transaction } from "@codemirror/state";
 import type { Edit } from "../core/changes/changes";
-import { guardEdit } from "../core/changes/guard";
+import { changeMarkup, guardEdit } from "../core/changes/guard";
 import { trackEdit } from "../core/changes/track";
 import { joinSoftBreak } from "../core/latex/plan";
 
@@ -54,17 +54,20 @@ export function editFilter(
 			};
 		}
 		let out = guard ? guardEdit(text, edit, forward, markup) : undefined;
-		if (authorId) {
-			if (out && out.edits.length > 1) tell();
-			else if (!out || out.edits.length === 1) {
-				const tracked = trackEdit(
-					text,
-					out?.edits[0] ?? edit,
-					authorId,
-					forward,
-				);
-				if (!tracked.tracked) tell();
-				out = tracked;
+		if (authorId && out?.edits.length !== 0) {
+			// One guarded edit may be another character, as Backspace beside
+			// hidden markup gives; several are the pieces trackEdit finds too.
+			const tracked = trackEdit(
+				text,
+				(out?.edits.length === 1 && out.edits[0]) || edit,
+				authorId,
+				forward,
+				guard ? changeMarkup(text, markup) : [],
+			);
+			if (tracked.tracked) out = tracked;
+			else {
+				tell();
+				out ??= tracked;
 			}
 		}
 		if (!out) return tr;

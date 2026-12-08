@@ -82,6 +82,8 @@ Every Scenario in `specs/overview.md` and then `specs/git-workflow.md`, grouped 
 |---|---|
 | Default plain edit | `web/e2e/rich.spec.ts: "Default plain edit: with tracking off, typing leaves no markup"` |
 | Tracked edit | `web/src/core/changes/track.test.ts: "Tracked edit: replacing a word records a \\replaced with the author ID"`; `web/e2e/rich.spec.ts: "Tracked edit: typing a word gives one \\added, replacing one gives \\replaced"`, `"Tracked edit: an edit that cannot be tracked goes in plainly and says so"` |
+| Deleting a commented sentence | `web/src/core/changes/track.test.ts: "Deleting a commented sentence: deleting it again with the space before it stays tracked and keeps the comment"`; `web/e2e/rich.spec.ts: "Deleting a commented sentence: deleting it again with the space before it stays tracked and keeps the comment"` |
+| Typing after deleted text | `web/src/core/changes/track.test.ts: "Typing after deleted text: typing in struck-out text goes in as \\added just outside it"`; `web/e2e/rich.spec.ts: "Typing after deleted text: a click at the end of struck-out text and typing gives \\added after it"` |
 | Accept all | `web/src/core/changes/changes.test.ts: "Accept all: every tracked change is applied, nested ones included, and comments stay"`; `web/e2e/rich.spec.ts: "Accept all: every tracked change is applied and comments stay"` |
 
 ## Show or hide markup

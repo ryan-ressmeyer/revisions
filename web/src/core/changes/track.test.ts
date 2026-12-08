@@ -2,6 +2,7 @@ import { expect, test } from "vitest";
 import { findChanges } from "../latex/changes";
 import { fixture } from "../latex/fixture";
 import { acceptAll, applyEdits, type Edit, rejectAll } from "./changes";
+import { changeMarkup } from "./guard";
 import { trackEdit } from "./track";
 
 const main = fixture("main.tex");
@@ -225,4 +226,157 @@ test("random typing and deleting runs each give one macro and keep the invariant
 		expectInvariants(main, text, plain);
 	}
 	expect(runs).toBeGreaterThan(100);
+});
+
+// Tracking in Rich mode, where the markup `changeMarkup` lists is hidden.
+function rich(text: string, edit: Edit, markup = true) {
+	const r = trackEdit(text, edit, "RR", false, changeMarkup(text, markup));
+	return { ...r, out: applyEdits(text, r.edits) };
+}
+
+const commented = [
+	"\\begin{document}",
+	"Each run took a minute. \\highlight[id=AB, comment={unclear}]{The rest used \\Count{} cells.} Then we rested.",
+	"\\end{document}",
+].join("\n");
+
+test("Deleting a commented sentence: deleting it again with the space before it stays tracked and keeps the comment", () => {
+	const sentence = "The rest used \\Count{} cells.";
+	const from = at(commented, sentence);
+	const first = rich(commented, {
+		from,
+		to: from + sentence.length,
+		insert: "",
+	});
+	const struck = `\\highlight[id=AB, comment={unclear}]{\\deleted[id=RR]{${sentence}}}`;
+	expect(first.out).toContain(`minute. ${struck} Then`);
+
+	const again = {
+		from: at(first.out, " \\highlight"),
+		to: at(first.out, "cells.}") + "cells.".length,
+		insert: "",
+	};
+	const second = rich(first.out, again);
+	expect(second.tracked).toBe(true);
+	expect(second.out).toContain(`minute.\\deleted[id=RR]{ }${struck} Then`);
+	expect(second.cursor).toBe(again.from);
+	expectInvariants(
+		commented,
+		second.out,
+		commented.replace(
+			` \\highlight[id=AB, comment={unclear}]{${sentence}}`,
+			"\\highlight[id=AB, comment={unclear}]{}",
+		),
+	);
+});
+
+test("a selection that crosses or holds a comment deletes only its visible text, as tracked changes", () => {
+	const hl = "\\highlight[id=AB, comment={unclear}]{";
+	const crossing = {
+		from: at(commented, "a minute"),
+		to: at(commented, " used"),
+		insert: "",
+	};
+	expect(rich(commented, crossing).out).toContain(
+		`took \\deleted[id=RR]{a minute. }${hl}\\deleted[id=RR]{The rest} used`,
+	);
+	const holding = {
+		from: at(commented, "a minute"),
+		to: at(commented, " we"),
+		insert: "",
+	};
+	const held = rich(commented, holding);
+	expect(held.out).toContain(
+		`took \\deleted[id=RR]{a minute. }${hl}\\deleted[id=RR]{The rest used \\Count{} cells.}}\\deleted[id=RR]{ Then} we`,
+	);
+	expect(held.cursor).toBe(holding.from);
+	const typed = rich(commented, { ...crossing, insert: "X" });
+	expect(typed.out).toContain(
+		`took \\replaced[id=RR]{X}{a minute. }${hl}\\deleted[id=RR]{The rest} used`,
+	);
+	expect(typed.cursor).toBe(at(typed.out, "X}") + 1);
+});
+
+test("a selection across the author's own inserted text removes that text and deletes the rest", () => {
+	const text =
+		"\\begin{document}\nEach run \\added[id=RR]{really }took a minute.\n\\end{document}";
+	const r = rich(text, {
+		from: at(text, "run"),
+		to: at(text, "took") + 4,
+		insert: "",
+	});
+	expect(r.tracked).toBe(true);
+	expect(r.out).toContain("Each \\deleted[id=RR]{run took} a minute.");
+});
+
+test("a selection across a comment that holds a piece that cannot be tracked goes in plainly", () => {
+	const text =
+		"\\begin{document}\nA\\footnote{note} b \\highlight[id=AB, comment={x}]{c d} e.\n\\end{document}";
+	const edit = { from: at(text, "A"), to: at(text, " d}"), insert: "" };
+	expect(rich(text, edit)).toMatchObject({ edits: [edit], tracked: false });
+});
+
+const mixed = [
+	"\\begin{document}",
+	"One \\added[id=RR]{two }three \\deleted[id=AB]{four }five \\highlight[id=AB, comment={note}]{six \\deleted[id=RR]{seven} eight} nine \\replaced[id=AB]{ten}{eleven} twelve \\replaced[id=RR]{new}{old} \\added[id=AB]{thirteen} end.",
+	"\\end{document}",
+].join("\n");
+
+test("any tracked deletion across hidden markup rejects as the text did and accepts as deleting the visible text would", () => {
+	const pick = rng(3);
+	const from0 = at(mixed, "One");
+	const to0 = at(mixed, "\n\\end");
+	let tracked = 0;
+	const n = 2000;
+	for (let i = 0; i < n; i++) {
+		const markup = pick(2) === 0;
+		const hidden = changeMarkup(mixed, markup);
+		const from = from0 + pick(to0 - from0);
+		const to = Math.min(from + 1 + pick(60), to0);
+		const shown = (p: number) => !hidden.some((h) => h.from <= p && p < h.to);
+		let plain = mixed.slice(0, from);
+		for (let p = from; p < to; p++) if (!shown(p)) plain += mixed[p];
+		plain += mixed.slice(to);
+		if (plain === mixed) continue;
+		const r = rich(mixed, { from, to, insert: "" }, markup);
+		expect(r.cursor).toBeGreaterThanOrEqual(0);
+		expect(r.cursor).toBeLessThanOrEqual(r.out.length);
+		if (!r.tracked) continue;
+		tracked++;
+		expect(
+			applyEdits(r.out, rejectAll(r.out)),
+			JSON.stringify({ from, to, markup }),
+		).toBe(applyEdits(mixed, rejectAll(mixed)));
+		expect(
+			applyEdits(r.out, acceptAll(r.out)),
+			JSON.stringify({ from, to, markup }),
+		).toBe(applyEdits(plain, acceptAll(plain)));
+	}
+	expect(tracked).toBeGreaterThan(n / 2);
+});
+
+test("Typing after deleted text: typing in struck-out text goes in as \\added just outside it", () => {
+	const text =
+		"\\begin{document}\nA \\deleted[id=AB]{beta} b \\replaced[id=AB]{new}{old} c \\added[id=RR]{a}\\deleted[id=AB]{z} \\deleted[id=RR]{own}.\n\\end{document}";
+	const type = (pos: number, to = pos) =>
+		track(text, { from: pos, to, insert: "X" });
+	const beta = at(text, "beta");
+	const before = type(beta);
+	expect(before.out).toContain("A \\added[id=RR]{X}\\deleted[id=AB]{beta} b");
+	expect(before.cursor).toBe(at(before.out, "X}") + 1);
+	const after = "A \\deleted[id=AB]{beta}\\added[id=RR]{X} b";
+	for (const r of [type(beta + 2), type(beta + 4), type(beta + 1, beta + 3)]) {
+		expect(r.tracked).toBe(true);
+		expect(r.out).toContain(after);
+		expect(r.cursor).toBe(at(r.out, "X}") + 1);
+	}
+	expect(type(at(text, "old") + 1).out).toContain(
+		"\\replaced[id=AB]{new}{old}\\added[id=RR]{X} c",
+	);
+	expect(type(at(text, "z}")).out).toContain(
+		"\\added[id=RR]{aX}\\deleted[id=AB]{z} ",
+	);
+	expect(type(at(text, "own}") + 3).out).toContain(
+		"\\deleted[id=RR]{own}\\added[id=RR]{X}.",
+	);
 });

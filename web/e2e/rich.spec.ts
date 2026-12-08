@@ -967,6 +967,73 @@ test.describe("tracked changes", () => {
 			.poll(() => onDisk(server))
 			.toBe(tracked.replace("\\added[id=AB]{never }", "\\added[id=AB]{neve}"));
 	});
+
+	test("Deleting a commented sentence: deleting it again with the space before it stays tracked and keeps the comment", async ({
+		page,
+		server,
+	}) => {
+		const sentence = "We recorded \\NumNeurons{} cells.";
+		const comment = "\\highlight[id=AB, comment={why}]{";
+		const text = original.replace(
+			"never still. Even",
+			`never still. ${comment}${sentence}} Even`,
+		);
+		await openPaper(page);
+		await seed(page, server, text, "We recorded");
+		await page.getByRole("button", { name: "Track changes" }).click();
+		await confirmAuthor(page);
+		await approvePreamble(page);
+
+		await select(page, sentence);
+		await page.keyboard.press("Backspace");
+		const struck = `${comment}\\deleted[id=GH]{${sentence}}}`;
+		await expect
+			.poll(() => onDisk(server))
+			.toBe(withPreamble(text).replace(`${comment}${sentence}}`, struck));
+
+		await select(page, ` ${comment}\\deleted[id=GH]{${sentence}`);
+		await page.keyboard.press("Backspace");
+		await expect
+			.poll(() => onDisk(server))
+			.toBe(
+				withPreamble(text).replace(
+					` ${comment}${sentence}}`,
+					`\\deleted[id=GH]{ }${struck}`,
+				),
+			);
+		await expect(page.getByText("was not tracked")).toHaveCount(0);
+
+		await page.keyboard.press("Control+z");
+		await expect
+			.poll(() => onDisk(server))
+			.toBe(withPreamble(text).replace(`${comment}${sentence}}`, struck));
+	});
+
+	test("Typing after deleted text: a click at the end of struck-out text and typing gives \\added after it", async ({
+		page,
+		server,
+	}) => {
+		await openPaper(page);
+		await seed(page, server, tracked, "always");
+		await page.getByRole("button", { name: "Track changes" }).click();
+		await confirmAuthor(page);
+		await approvePreamble(page);
+
+		const struck = editor(page).locator(".rich-deleted", { hasText: "always" });
+		const box = await struck.boundingBox();
+		if (!box) throw new Error("no struck-out text");
+		await struck.click({ position: { x: box.width - 1, y: box.height / 2 } });
+		await page.keyboard.type("X");
+		await expect
+			.poll(() => onDisk(server))
+			.toBe(
+				withPreamble(tracked).replace(
+					"\\deleted[id=AB]{always }",
+					"\\deleted[id=AB]{always }\\added[id=GH]{X}",
+				),
+			);
+		await expect(page.getByText("was not tracked")).toHaveCount(0);
+	});
 });
 
 test("A comment and a tracked change added in the browser build into a PDF", async ({
