@@ -194,6 +194,23 @@ test.describe("with a built PDF", () => {
 		await expect.poll(() => cursorLine(page)).toBe("1");
 	});
 
+	test("Copy a failed build: the clipboard gets the problems and the full build log", async () => {
+		const problems = page.getByRole("alert").filter({
+			hasText: "The PDF could not be built",
+		});
+		await page
+			.context()
+			.grantPermissions(["clipboard-read", "clipboard-write"]);
+		await problems.getByRole("button", { name: "Copy" }).click();
+		await expect(
+			problems.getByRole("button", { name: "Copied" }),
+		).toBeVisible();
+		const copied = await page.evaluate(() => navigator.clipboard.readText());
+		expect(copied).toContain("The PDF could not be built");
+		expect(copied).toMatch(/main\.tex, line 1\b.*Undefined control sequence/);
+		expect(copied).toContain("Latexmk:"); // from the full log
+	});
+
 	test("Build log: shows the log of the build whose PDF is on screen, after a failed build", async () => {
 		await page.getByRole("button", { name: "Build log" }).click();
 		const dialog = page.getByRole("dialog", {

@@ -1846,8 +1846,17 @@ function BuildProblems({
 	/** Asks to put in Revisions' preamble lines, which draw such comments inline, and builds. */
 	onInline: () => void;
 }) {
+	// The log last copied, so a new failure shows Copy again.
+	const [copied, setCopied] = useState<string | null>(null);
 	const title = problemTitle[build.state];
 	if (!title) return null;
+	const copy = () => {
+		const lines = build.errors.map((e) =>
+			e.path ? `${e.path}, line ${e.line}: ${e.message}` : e.message,
+		);
+		const text = [title, ...lines, "", build.log].join("\n");
+		navigator.clipboard.writeText(text).then(() => setCopied(build.log));
+	};
 	// Scans the sources only when the errors are about margin notes.
 	const sources = files();
 	const notes = marginNoteTrouble(build.errors, sources);
@@ -1921,6 +1930,13 @@ function BuildProblems({
 				<summary>Full build log</summary>
 				<pre>{build.log}</pre>
 			</details>
+			<button
+				type="button"
+				onClick={copy}
+				title="Copy the problems and the full build log"
+			>
+				{copied === build.log ? "Copied" : "Copy"}
+			</button>
 		</div>
 	);
 }
