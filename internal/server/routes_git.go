@@ -185,6 +185,16 @@ func onBranch(w http.ResponseWriter, r *http.Request, dir string) (gitx.Status, 
 	return st, ok
 }
 
+// notMerging answers 409 merging during an unfinished merge. The branch is then
+// still where it was before Get latest, so sending it would be rejected and
+// force-sending it would erase the commits the merge is taking in.
+func notMerging(w http.ResponseWriter, st gitx.Status) bool {
+	if st.Merging {
+		writeError(w, http.StatusConflict, "merging", "A merge is not finished. Commit it or undo it before sending.")
+	}
+	return !st.Merging
+}
+
 func dirty(w http.ResponseWriter, st gitx.Status, message string) {
 	writeError(w, http.StatusConflict, "dirty", message, map[string]any{"files": st.Files})
 }
@@ -473,7 +483,7 @@ func (s *Server) push(w http.ResponseWriter, r *http.Request, id workspace.RepoI
 		return
 	}
 	st, ok := onBranch(w, r, dir)
-	if ok && s.mayPush(w, r, id, token) && s.send(w, r, token, dir, st.Branch, lease, rejected) {
+	if ok && notMerging(w, st) && s.mayPush(w, r, id, token) && s.send(w, r, token, dir, st.Branch, lease, rejected) {
 		s.writeStatus(w, r, id, dir)
 	}
 }
@@ -519,7 +529,7 @@ func (s *Server) gitForcePreview(w http.ResponseWriter, r *http.Request, id work
 		return
 	}
 	st, ok := onBranch(w, r, dir)
-	if !ok {
+	if !ok || !notMerging(w, st) {
 		return
 	}
 	if err := gitx.Fetch(r.Context(), dir, s.gitAuth(token)); err != nil {

@@ -393,7 +393,7 @@ With Changes & history closed, the top bar SHALL signal uncommitted changes, uns
 
 ### Requirement: Send and open a pull request
 
-Revisions SHALL push the current branch on Send. Pull request… SHALL send the current branch when needed and open the pull request in one action. On the base branch it SHALL ask for a new branch name, create that branch at the current commit with any uncommitted changes, move the local base branch back to its GitHub branch, send the new branch, and open the pull request, stating that uncommitted changes are not part of it. It SHALL refuse before any step when there is nothing to propose, during an unfinished merge, or without push permission. When a step fails, it SHALL report which steps were done and SHALL NOT retry on its own. A collaborator without push permission SHALL see, when the project opens and beside the commit box, that sharing needs write access the author grants on GitHub [1, Q10, Q11].
+Revisions SHALL push the current branch on Send. Pull request… SHALL send the current branch when needed and open the pull request in one action. On the base branch it SHALL ask for a new branch name, create that branch at the current commit with any uncommitted changes, move the local base branch back to its GitHub branch, send the new branch, and open the pull request, stating that uncommitted changes are not part of it. It SHALL refuse before any step when there is nothing to propose, during an unfinished merge, or without push permission. When a step fails, it SHALL report which steps were done and SHALL NOT retry on its own. Send and Force-push… SHALL also refuse during an unfinished merge and say to finish or undo the merge first, because the branch is then still where it was before Get latest: GitHub would reject it, and forcing it would erase the commits the merge is taking in. A collaborator without push permission SHALL see, when the project opens and beside the commit box, that sharing needs write access the author grants on GitHub [1, Q10, Q11].
 
 #### Scenario: Open a pull request
 
@@ -404,6 +404,11 @@ Revisions SHALL push the current branch on Send. Pull request… SHALL send the 
 
 - WHEN a collaborator has unsent commits on the base branch and chooses Pull request…
 - THEN Revisions asks for a branch name, moves the unsent commits to that branch, leaves the base branch matching GitHub, sends the new branch, and opens the pull request
+
+#### Scenario: Send during a merge
+
+- WHEN Get latest stopped on a conflict and the user chooses Send or Force-push…
+- THEN Revisions sends nothing, says to finish or undo the merge first, and offers neither Get latest nor Force-push… as the way out
 
 #### Scenario: Nothing to propose
 

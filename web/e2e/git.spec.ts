@@ -795,6 +795,22 @@ test("Get latest: Undo this merge puts the copy back as it was", async ({
 	expect(await editorText(page)).toContain("\\title{My Title}");
 });
 
+test("Send during a merge: nothing is sent, the page says to finish or undo the merge, and offers neither Get latest nor Force-push", async ({
+	page,
+	github,
+}) => {
+	await conflict(page, github);
+	const before = git(bare(github), "rev-parse", "main");
+	const p = panel(page);
+	await p.getByRole("button", { name: "Send", exact: true }).click();
+	const problem = p
+		.getByRole("alert")
+		.filter({ hasText: "A merge is not finished" });
+	await expect(problem).toBeVisible();
+	await expect(problem.getByRole("button")).toHaveCount(0);
+	expect(git(bare(github), "rev-parse", "main")).toBe(before);
+});
+
 test("Branch removed on GitHub: Get latest explains it and Send puts it back", async ({
 	page,
 	github,

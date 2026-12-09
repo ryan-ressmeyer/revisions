@@ -601,6 +601,30 @@ func TestPullMergesAndReportsConflicts(t *testing.T) {
 	wantError(t, h.call(t, "POST", testRepo+"/git/pull", nil), 409, "no_upstream")
 }
 
+// Scenario: Send during a merge. Pushing would send the branch as it was before
+// Get latest, which GitHub rejects, and a force-push would erase the commits
+// the merge is taking in.
+func TestSendRefusesDuringAMerge(t *testing.T) {
+	h := newOpened(t)
+	author := h.authorClone(t)
+	theirs := authorCommit(t, author, "main.tex", "the author's line\n")
+	write(t, h.clone, "main.tex", "the collaborator's line\n")
+	h.commit(t, "Collaborator edit")
+	if st := ok[statusBody](t, h.call(t, "POST", testRepo+"/git/pull", nil)); !st.Merging {
+		t.Fatalf("the pull did not stop in a merge: %+v", st)
+	}
+
+	wantError(t, h.call(t, "POST", testRepo+"/git/push", nil), 409, "merging")
+	wantError(t, h.call(t, "GET", testRepo+"/git/force-push/preview", nil), 409, "merging")
+	wantError(t, h.call(t, "POST", testRepo+"/git/force-push", map[string]string{"expectedRemoteSha": theirs}), 409, "merging")
+	if got := gitIn(t, h.bare, "rev-parse", "main"); got != theirs {
+		t.Fatalf("GitHub's main moved to %s during the merge", got)
+	}
+	if st := h.status(t); !st.Merging {
+		t.Fatalf("the refusals ended the merge: %+v", st)
+	}
+}
+
 // Scenario: Get latest with uncommitted changes. Git would merge here, because
 // the incoming commit touches another file; Revisions refuses all the same.
 func TestPullRefusesAnyUncommittedChange(t *testing.T) {
