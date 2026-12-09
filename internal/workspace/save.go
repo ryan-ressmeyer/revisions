@@ -279,6 +279,48 @@ func AddWord(root, word string) ([]string, error) {
 	}) {
 		return nil, ErrBadWord
 	}
+	var words []string
+	err := editConfig(root, func(text string, c config) (string, error) {
+		switch {
+		case c.bad:
+			return text, ErrBadConfig
+		case c.words != nil && slices.Contains(c.words.words, word):
+			words = c.words.words
+			return text, nil
+		}
+		text = addWord(text, word, c)
+		words = parseConfig(text).words.words
+		return text, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return words, nil
+}
+
+// ErrBadEngine reports an engine that SetEngine does not write.
+var ErrBadEngine = errors.New("not an engine Revisions sets")
+
+// SetEngine sets the engine key of the .revisions.toml at root to xelatex or
+// lualatex, creating the file when it is absent. See "The engine key" in
+// specs/architecture.md.
+func SetEngine(root, engine string) error {
+	if engine != "xelatex" && engine != "lualatex" {
+		return ErrBadEngine
+	}
+	line := `engine = "` + engine + `"`
+	return editConfig(root, func(text string, c config) (string, error) {
+		if c.engine[0] >= 0 {
+			return text[:c.engine[0]] + line + text[c.engine[1]:], nil
+		}
+		return insertTopLevel(text, c, line+majorityLineEnding([]byte(text))), nil
+	})
+}
+
+// editConfig replaces the .revisions.toml at root, or creates it when it is
+// absent, with what edit makes of its text, under the lock a save of the file
+// takes. A text that edit returns unchanged is not written.
+func editConfig(root string, edit func(text string, c config) (string, error)) error {
 	const name = ".revisions.toml"
 	// The lock a save of the file takes. Resolve under it, as Save does.
 	lock, _ := saveLocks.LoadOrStore(filepath.Join(root, name), new(sync.Mutex))
@@ -290,34 +332,40 @@ func AddWord(root, word string) ([]string, error) {
 	mode := os.FileMode(0o644)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		path = filepath.Join(root, name) // the only request that creates a file
+		path = filepath.Join(root, name) // the only requests that create a file
 	case err != nil:
-		return nil, err
+		return err
 	default:
 		info, err := os.Lstat(path)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		if disk, err = os.ReadFile(path); err != nil {
-			return nil, err
+			return err
 		}
 		mode = info.Mode().Perm()
 	}
 	if !utf8.Valid(disk) {
-		return nil, ErrNotUTF8
+		return ErrNotUTF8
 	}
-	c := parseConfig(string(disk))
-	switch {
-	case c.bad:
-		return nil, ErrBadConfig
-	case c.words != nil && slices.Contains(c.words.words, word):
-		return c.words.words, nil
+	text, err := edit(string(disk), parseConfig(string(disk)))
+	if err != nil || text == string(disk) {
+		return err
 	}
-	text := addWord(string(disk), word, c)
-	if err := WriteFileAtomic(path, []byte(text), mode); err != nil {
-		return nil, err
+	return WriteFileAtomic(path, []byte(text), mode)
+}
+
+// insertTopLevel puts lines, which end in a line break, before the first
+// table header of text, read as c, or at its end, after a line break when its
+// last line has none.
+func insertTopLevel(text string, c config, lines string) string {
+	if c.header >= 0 {
+		return text[:c.header] + lines + text[c.header:]
 	}
-	return parseConfig(text).words.words, nil
+	if text != "" && !strings.HasSuffix(text, "\n") && !strings.HasSuffix(text, "\r") {
+		text += majorityLineEnding([]byte(text))
+	}
+	return text + lines
 }
 
 // addWord returns text, read as c, with word added to its words list and
@@ -327,14 +375,7 @@ func addWord(text, word string, c config) string {
 	line := `  "` + word + `",` + eol
 	a := c.words
 	if a == nil {
-		block := "words = [" + eol + line + "]" + eol
-		if c.header >= 0 {
-			return text[:c.header] + block + text[c.header:]
-		}
-		if text != "" && !strings.HasSuffix(text, "\n") && !strings.HasSuffix(text, "\r") {
-			text += eol
-		}
-		return text + block
+		return insertTopLevel(text, c, "words = ["+eol+line+"]"+eol)
 	}
 	// The first listed word that sorts after the new one: by lower-case form,
 	// then by code point.

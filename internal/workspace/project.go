@@ -186,6 +186,7 @@ type config struct {
 	words  *wordsArray       // the top-level words array, nil when there is none
 	bad    bool              // words is present but is not an array of strings
 	header int               // offset of the first table header, or -1
+	engine [2]int            // the top-level engine line, without its line break; {-1, -1} when none
 }
 
 // wordsArray is the words array as the file spells it.
@@ -216,7 +217,7 @@ func readConfig(root string) config {
 // or makes `words` unreadable. Swap in a real TOML parser when the file needs
 // more than strings and one list of them.
 func parseConfig(text string) config {
-	c := config{values: map[string]string{}, header: -1}
+	c := config{values: map[string]string{}, header: -1, engine: [2]int{-1, -1}}
 	off := 0
 	if strings.HasPrefix(text, utf8BOM) {
 		off = len(utf8BOM)
@@ -249,6 +250,9 @@ func parseConfig(text string) config {
 		default:
 			if _, value, ok := stringAt(rest); ok {
 				c.values[key] = value
+			}
+			if key == "engine" && c.engine[0] < 0 {
+				c.engine = [2]int{off, off + len(strings.TrimRight(line, "\r\n"))}
 			}
 		}
 		off = next

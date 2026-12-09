@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -350,6 +351,49 @@ test("Comment where a margin note cannot go: after approval the blocks go into t
 	await expect(
 		panel.locator(".diff-add").filter({ hasText: "% Added by Revisions" }),
 	).toHaveCount(2);
+});
+
+test("Package that needs another engine: Build with XeLaTeX names it in .revisions.toml and the build succeeds", async ({
+	page,
+	server,
+}) => {
+	test.skip(
+		spawnSync("xelatex", ["--version"]).status !== 0,
+		"xelatex is not installed",
+	);
+	test.setTimeout(150_000);
+	await openPaper(page);
+	const main = join(server.paper, "main.tex");
+	writeFileSync(
+		main,
+		readFileSync(main, "utf8").replace(
+			"\\usepackage{amsmath}",
+			"\\usepackage{amsmath}\n\\usepackage{fontspec}",
+		),
+	);
+
+	await page.getByRole("button", { name: "Build PDF" }).click();
+	const problems = page.getByRole("alert").filter({
+		hasText: "The PDF could not be built",
+	});
+	await expect(problems).toContainText("needs XeLaTeX or LuaLaTeX", {
+		timeout: 60_000,
+	});
+	await problems.getByRole("button", { name: "Build with XeLaTeX" }).click();
+	await expect(page.locator('[data-page="1"] canvas')).toHaveCount(1, {
+		timeout: 90_000,
+	});
+	await expect(page.getByText("The PDF could not be built")).toHaveCount(0);
+	expect(readFileSync(join(server.paper, ".revisions.toml"), "utf8")).toBe(
+		'engine = "xelatex"\n',
+	);
+
+	await page.getByRole("button", { name: /Changes & history/ }).click();
+	const panel = page.getByRole("region", { name: "Changes & history" });
+	await panel.getByRole("button", { name: /Uncommitted changes/ }).click();
+	await expect(
+		panel.locator(".diff-add").filter({ hasText: 'engine = "xelatex"' }),
+	).toHaveCount(1);
 });
 
 test("Build without comments: the menu builds a PDF for printing, and Build PDF brings the comments back", async ({

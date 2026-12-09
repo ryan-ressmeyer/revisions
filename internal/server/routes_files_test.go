@@ -661,3 +661,46 @@ func TestAddWordErrors(t *testing.T) {
 		t.Error("a refused request created .revisions.toml")
 	}
 }
+
+// Scenario: Package that needs another engine. The engine is written into
+// .revisions.toml, where the project and the next build read it, and the
+// file shows among the uncommitted changes.
+func TestPutEngine(t *testing.T) {
+	s := newTestServer(t)
+	set := func(body any) *httptest.ResponseRecorder {
+		return api(t, s, "PUT", R+"/engine", body)
+	}
+	wantError(t, set(map[string]string{"engine": "xelatex"}), 404, "not_found")
+	root := fixtureRepo(t, s, nil)
+	config := filepath.Join(root, ".revisions.toml")
+
+	for _, engine := range []string{"", "pdflatex", "sh -c x"} {
+		wantError(t, set(map[string]string{"engine": engine}), 400, "bad_engine")
+	}
+	wantError(t, set(`{"engine":`), 400, "bad_json")
+	if _, err := os.Stat(config); err == nil {
+		t.Error("a refused engine created .revisions.toml")
+	}
+
+	if got := decode[struct{ Engine string }](t, set(map[string]string{"engine": "xelatex"})); got.Engine != "xelatex" {
+		t.Fatalf("answered %+v", got)
+	}
+	if disk, _ := os.ReadFile(config); string(disk) != "engine = \"xelatex\"\n" {
+		t.Errorf(".revisions.toml holds %q", disk)
+	}
+	if got := gitIn(t, root, "status", "--porcelain"); got != "?? .revisions.toml" {
+		t.Errorf("git status:\n%s", got)
+	}
+	if p := decode[projectBody](t, api(t, s, "GET", R+"/project", nil)); p.Engine != "xelatex" {
+		t.Errorf("project engine %q, want xelatex", p.Engine)
+	}
+
+	// A snapshot is never changed.
+	gitIn(t, root, "add", ".revisions.toml")
+	gitIn(t, root, "commit", "-qm", "engine")
+	gitIn(t, root, "checkout", "-q", "--detach")
+	wantError(t, set(map[string]string{"engine": "lualatex"}), 409, "detached")
+	if disk, _ := os.ReadFile(config); string(disk) != "engine = \"xelatex\"\n" {
+		t.Errorf("a snapshot's .revisions.toml was changed to %q", disk)
+	}
+}

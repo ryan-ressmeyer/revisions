@@ -19,7 +19,8 @@ type filesDeps struct {
 	refreshed sync.Map // RepoID -> true once Git's index was refreshed
 }
 
-// registerFiles registers R/project, R/entry, R/state, R/file, and R/words.
+// registerFiles registers R/project, R/entry, R/state, R/file, R/words, and
+// R/engine.
 func (s *Server) registerFiles(mux *http.ServeMux) {
 	const R = "/api/repos/{host}/{owner}/{name}"
 	mux.HandleFunc("GET "+R+"/project", s.getProject)
@@ -28,6 +29,7 @@ func (s *Server) registerFiles(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+R+"/file", s.getFile)
 	mux.HandleFunc("PUT "+R+"/file", s.putFile)
 	mux.HandleFunc("POST "+R+"/words", s.postWords)
+	mux.HandleFunc("PUT "+R+"/engine", s.putEngine)
 }
 
 // writeWorkspaceError answers a failure from internal/workspace.
@@ -46,6 +48,8 @@ func writeWorkspaceError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusBadRequest, "bad_entry", "That file is not a LaTeX document that can be built.")
 	case errors.Is(err, workspace.ErrBadWord):
 		writeError(w, http.StatusBadRequest, "bad_word", "Only a single word can be added to the dictionary.")
+	case errors.Is(err, workspace.ErrBadEngine):
+		writeError(w, http.StatusBadRequest, "bad_engine", "Revisions can set the engine only to xelatex or lualatex.")
 	case errors.Is(err, workspace.ErrBadConfig):
 		writeError(w, http.StatusUnprocessableEntity, "bad_config", "The words setting in .revisions.toml is not a list of words, so it cannot be changed here. Fix it in the file.")
 	case errors.Is(err, workspace.ErrGitMissing):
@@ -217,4 +221,27 @@ func (s *Server) postWords(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"words": words})
+}
+
+// putEngine sets the TeX engine in .revisions.toml.
+func (s *Server) putEngine(w http.ResponseWriter, r *http.Request) {
+	_, root, ok := s.repo(w, r)
+	if !ok {
+		return
+	}
+	var body struct{ Engine string }
+	if !readJSON(w, r, &body) {
+		return
+	}
+	// Like a save, the write waits while Git changes the working copy or HEAD.
+	s.git.worktree.RLock()
+	defer s.git.worktree.RUnlock()
+	if refuseSnapshot(w, root) {
+		return
+	}
+	if err := workspace.SetEngine(root, body.Engine); err != nil {
+		writeWorkspaceError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"engine": body.Engine})
 }

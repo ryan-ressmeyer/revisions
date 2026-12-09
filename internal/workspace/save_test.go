@@ -438,3 +438,51 @@ func TestConcurrentAddWordsAllLand(t *testing.T) {
 		t.Errorf("file holds %q", data)
 	}
 }
+
+var setEngineCases = []struct{ name, disk, engine, want string }{
+	{"absent", "", "xelatex", "engine = \"xelatex\"\n"},
+	{"replaced", "entry = \"a.tex\"\nengine = \"pdflatex\"\nwords = [\n  \"a\",\n]\n", "xelatex", "entry = \"a.tex\"\nengine = \"xelatex\"\nwords = [\n  \"a\",\n]\n"},
+	{"unquoted value replaced, CRLF kept", "engine = xelatex\r\nentry = \"a.tex\"\r\n", "lualatex", "engine = \"lualatex\"\r\nentry = \"a.tex\"\r\n"},
+	{"last line without a break", "engine='xelatex'", "lualatex", "engine = \"lualatex\""},
+	{"before the first table", "entry = \"a.tex\"\n[tool]\nengine = \"x\"\n", "xelatex", "entry = \"a.tex\"\nengine = \"xelatex\"\n[tool]\nengine = \"x\"\n"},
+	{"appended after a line break", "entry = \"a.tex\"", "xelatex", "entry = \"a.tex\"\nengine = \"xelatex\"\n"},
+	{"appended in the majority line ending", "words = [\r\n  \"a\",\r\n]\r\n# engine = \"x\"\r\n", "xelatex", "words = [\r\n  \"a\",\r\n]\r\n# engine = \"x\"\r\nengine = \"xelatex\"\r\n"},
+	{"BOM kept", bom + "engine = \"pdflatex\"\n", "xelatex", bom + "engine = \"xelatex\"\n"},
+}
+
+// Scenario: Package that needs another engine. See "The engine key" in
+// specs/architecture.md.
+func TestSetEngineWritesExactBytes(t *testing.T) {
+	for _, c := range setEngineCases {
+		t.Run(c.name, func(t *testing.T) {
+			root := t.TempDir()
+			path := filepath.Join(root, ".revisions.toml")
+			if c.disk != "" {
+				if err := os.WriteFile(path, []byte(c.disk), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := SetEngine(root, c.engine); err != nil {
+				t.Fatal(err)
+			}
+			if got, _ := os.ReadFile(path); string(got) != c.want {
+				t.Fatalf("file holds\n%q, want\n%q", got, c.want)
+			}
+			if got := parseConfig(c.want).values["engine"]; got != c.engine {
+				t.Errorf("the file reads back as engine %q", got)
+			}
+		})
+	}
+}
+
+func TestSetEngineRefuses(t *testing.T) {
+	root := t.TempDir()
+	for _, engine := range []string{"", "pdflatex", "sh -c x", "XeLaTeX"} {
+		if err := SetEngine(root, engine); !errors.Is(err, ErrBadEngine) {
+			t.Errorf("%q: err=%v, want ErrBadEngine", engine, err)
+		}
+	}
+	if entries, _ := os.ReadDir(root); len(entries) != 0 {
+		t.Error("a refused engine created .revisions.toml")
+	}
+}

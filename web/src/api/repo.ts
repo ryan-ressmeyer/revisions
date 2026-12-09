@@ -46,6 +46,18 @@ export function postWords(
 	return json("POST", `${R(id)}/words`, { word });
 }
 
+/**
+ * Sets `engine` in `.revisions.toml` to `xelatex` or `lualatex`, creating the
+ * file if need be. Errors: 400 `bad_engine`, 400 `bad_path`, 409 `detached`,
+ * 422 `not_utf8`.
+ */
+export function putEngine(
+	id: RepoId,
+	engine: string,
+): Promise<{ engine: string }> {
+	return json("PUT", `${R(id)}/engine`, { engine });
+}
+
 export type BuildState =
 	| "none"
 	| "running"

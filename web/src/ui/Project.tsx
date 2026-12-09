@@ -42,6 +42,7 @@ import {
 	type Project,
 	type ProjectFile,
 	postWords,
+	putEngine,
 	putEntry,
 	putFile,
 	type RepoState,
@@ -58,6 +59,7 @@ import {
 	needsInlineNotes,
 } from "../core/changes/changes";
 import { marginNoteTrouble } from "../core/changes/notes";
+import { type Engine, engineNeeded } from "../core/latex/engine";
 import type { SourceFile } from "../core/latex/project";
 import type { FileSync, SyncStatus } from "../core/sync/sync";
 import { Editor, goToLine, holdPlace } from "./Editor";
@@ -702,6 +704,23 @@ export function ProjectView({
 			const edits = entryEdits(v.state.doc.toString());
 			if (edits.length > 0) v.dispatch({ changes: edits });
 		}
+		await runBuild();
+	};
+
+	// The fix for a build that failed because a package needs XeLaTeX or
+	// LuaLaTeX: name that engine in .revisions.toml and build again.
+	const switchEngine = async (engine: Engine) => {
+		if (snapshotHead) {
+			setNotice(LOCKED);
+			return;
+		}
+		try {
+			await putEngine(id, engine);
+		} catch (error) {
+			setNotice(`The engine was not changed. ${explain(error)}`);
+			return;
+		}
+		setProject((p) => p && { ...p, engine });
 		await runBuild();
 	};
 
@@ -1430,8 +1449,10 @@ export function ProjectView({
 										build={build}
 										files={sourceFiles}
 										entry={entry}
+										engine={project?.engine ?? "pdflatex"}
 										onOpen={openChosen}
 										onInline={drawInline}
+										onEngine={switchEngine}
 									/>
 								)}
 								{texMissing ? (
@@ -1824,6 +1845,12 @@ function OutOfDate({
 	);
 }
 
+const engineNames: Record<string, string> = {
+	pdflatex: "pdfLaTeX",
+	xelatex: "XeLaTeX",
+	lualatex: "LuaLaTeX",
+};
+
 const problemTitle: Partial<Record<BuildStatus["state"], string>> = {
 	failed: "The PDF could not be built",
 	timeout:
@@ -1835,16 +1862,22 @@ function BuildProblems({
 	build,
 	files,
 	entry,
+	engine,
 	onOpen,
 	onInline,
+	onEngine,
 }: {
 	build: BuildStatus;
 	files: () => readonly SourceFile[];
 	/** The main document's path. */
 	entry: string;
+	/** The engine the build used. */
+	engine: string;
 	onOpen: (path: string, jump: Jump) => void;
 	/** Asks to put in Revisions' preamble lines, which draw such comments inline, and builds. */
 	onInline: () => void;
+	/** Names the engine in .revisions.toml and builds. */
+	onEngine: (engine: Engine) => void;
 }) {
 	// The log last copied, so a new failure shows Copy again.
 	const [copied, setCopied] = useState<string | null>(null);
@@ -1860,6 +1893,8 @@ function BuildProblems({
 	// Scans the sources only when the errors are about margin notes.
 	const sources = files();
 	const notes = marginNoteTrouble(build.errors, sources);
+	const needed = engineNeeded(build.errors);
+	const other = needed !== engine ? needed : undefined;
 	const entryText = sources.find((f) => f.path === entry)?.text;
 	const canInline =
 		notes !== undefined &&
@@ -1874,6 +1909,18 @@ function BuildProblems({
 					: "No PDF has been built yet."}
 				{build.errors.length > 0 && " Click a problem to go to that line."}
 			</p>
+			{other && (
+				<p>
+					This document loads a package that needs{" "}
+					{other === "xelatex" ? "XeLaTeX or LuaLaTeX" : "LuaLaTeX"}, a
+					different TeX engine from the {engineNames[engine] ?? engine} that
+					Revisions used. Revisions can name {engineNames[other]} in
+					.revisions.toml, which travels with the manuscript, and build again.{" "}
+					<button type="button" onClick={() => onEngine(other)}>
+						Build with {engineNames[other]}
+					</button>
+				</p>
+			)}
 			{notes && <p>{notes.explanation}</p>}
 			{canInline && (
 				<p>
