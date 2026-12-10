@@ -601,6 +601,86 @@ func TestPullMergesAndReportsConflicts(t *testing.T) {
 	wantError(t, h.call(t, "POST", testRepo+"/git/pull", nil), 409, "no_upstream")
 }
 
+// divergeOn gives path the text base on both sides, then commits ours here and
+// pushes theirs from the author's copy, and answers Get latest.
+func (h *hosted) divergeOn(t *testing.T, path, base, ours, theirs string) statusBody {
+	t.Helper()
+	author := h.authorClone(t)
+	authorCommit(t, author, path, base)
+	ok[statusBody](t, h.call(t, "POST", testRepo+"/git/pull", nil))
+	authorCommit(t, author, path, theirs)
+	write(t, h.clone, path, ours)
+	h.commit(t, "Collaborator edit")
+	return ok[statusBody](t, h.call(t, "POST", testRepo+"/git/pull", nil))
+}
+
+// Scenario: Edits to different words combine. The paragraph is one line, so Git
+// conflicts on it; word by word the edits combine, byte for byte, and the merge
+// still waits for a commit.
+func TestPullCombinesEditsToDifferentWords(t *testing.T) {
+	h := newOpened(t)
+	st := h.divergeOn(t, "para.tex",
+		"Intro\r\nThe cells\\newline responded \\emph{strongly} with sustained responses.  \r\nmiddle\r\nlast line without a break",
+		"Intro\r\nThe cells\\newline responded \\emph{strongly} with sustained, linear responses.  \r\nmiddle\r\nlast line without any break",
+		"Intro\r\nThe cells\\newline responded \\emph{robustly} with sustained responses.  \r\nmiddle\r\nfinal line without a break")
+	want := "Intro\r\nThe cells\\newline responded \\emph{robustly} with sustained, linear responses.  \r\nmiddle\r\nfinal line without any break"
+	if data, _ := os.ReadFile(filepath.Join(h.clone, "para.tex")); string(data) != want {
+		t.Fatalf("para.tex = %q, want %q", data, want)
+	}
+	if !st.Merging || len(*st.Conflicts) != 0 || len(strings.Fields(gitIn(t, h.clone, "rev-list", "--parents", "-1", "HEAD"))) != 2 {
+		t.Fatalf("the merge should wait for a commit: %+v", st)
+	}
+}
+
+// Scenario: Conflict, the server's part. Where both sides change the same
+// words the passage holds a conflict block, and each side of it already carries
+// the other side's edits that did not overlap.
+func TestPullLeavesOverlappingWordsInAConflictBlock(t *testing.T) {
+	h := newOpened(t)
+	st := h.divergeOn(t, "para.tex",
+		"One two three four five six seven.\nkept\nalpha beta\n",
+		"One TWO three four five six SEVEN.\nkept\nALPHA beta\n",
+		"One deux three four FIVE six seven.\nkept\nalpha BETA\n")
+	want := "<<<<<<< Yours\nOne TWO three four FIVE six SEVEN.\n=======\nOne deux three four FIVE six SEVEN.\n>>>>>>> GitHub's\n" +
+		"kept\n" +
+		// Edits to neighbouring words overlap: no unchanged word lies between them.
+		"<<<<<<< Yours\nALPHA beta\n=======\nalpha BETA\n>>>>>>> GitHub's\n"
+	if data, _ := os.ReadFile(filepath.Join(h.clone, "para.tex")); string(data) != want {
+		t.Fatalf("para.tex = %q, want %q", data, want)
+	}
+	if !st.Merging || !slices.Equal(*st.Conflicts, []string{"para.tex"}) {
+		t.Fatalf("status: %+v", st)
+	}
+}
+
+// A conflicted file that is not UTF-8 text keeps the collaborator's version,
+// and a file deleted on one side keeps Git's handling: the changed version,
+// which counts as resolved.
+func TestPullKeepsYourVersionOfFilesThatAreNotText(t *testing.T) {
+	h := newOpened(t)
+	author := h.authorClone(t)
+	authorCommit(t, author, "latin1.tex", "caf\xe9 one\n")
+	ok[statusBody](t, h.call(t, "POST", testRepo+"/git/pull", nil))
+	authorCommit(t, author, "latin1.tex", "caf\xe9 three\n")
+	gitIn(t, author, "rm", "--quiet", "refs.bib")
+	gitIn(t, author, "commit", "--quiet", "-m", "Remove the bibliography")
+	gitIn(t, author, "push", "--quiet", "origin", "HEAD")
+	write(t, h.clone, "latin1.tex", "caf\xe9 two\n")
+	write(t, h.clone, "refs.bib", "% the collaborator's references\n")
+	h.commit(t, "Collaborator edit")
+
+	st := ok[statusBody](t, h.call(t, "POST", testRepo+"/git/pull", nil))
+	if data, _ := os.ReadFile(filepath.Join(h.clone, "latin1.tex")); string(data) != "caf\xe9 two\n" {
+		t.Fatalf("latin1.tex = %q", data)
+	}
+	if data, _ := os.ReadFile(filepath.Join(h.clone, "refs.bib")); string(data) != "% the collaborator's references\n" {
+		t.Fatalf("refs.bib = %q", data)
+	}
+	if !st.Merging || len(*st.Conflicts) != 0 {
+		t.Fatalf("status: %+v", st)
+	}
+}
+
 // Scenario: Send during a merge. Pushing would send the branch as it was before
 // Get latest, which GitHub rejects, and a force-push would erase the commits
 // the merge is taking in.

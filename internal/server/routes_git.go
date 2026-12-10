@@ -446,6 +446,11 @@ func (s *Server) gitPull(w http.ResponseWriter, r *http.Request, id workspace.Re
 			return false
 		}
 		err := gitx.Merge(ctx, dir, "@{upstream}", who)
+		if err == nil {
+			// Where Git stopped on a conflict, edits to different words
+			// combine; the merge still waits for the commit.
+			err = gitx.CombineWords(ctx, dir)
+		}
 		if err != nil {
 			gitFailed(w, err)
 		}

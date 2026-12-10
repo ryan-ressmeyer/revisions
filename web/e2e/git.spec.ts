@@ -116,14 +116,18 @@ async function typeAtStart(page: Page, text: string) {
 	await expect(saveStatus(page)).toHaveText("Saved");
 }
 
-/** Replaces the title line of main.tex in the editor. */
-async function retitle(page: Page, title: string) {
-	const text = (await editorText(page)).replace(TITLE, `\\title{${title}}`);
+/** Replaces `from` with `to` in the open file and waits for the save. */
+async function replaceText(page: Page, from: string, to: string) {
+	const text = (await editorText(page)).replace(from, to);
 	await editor(page).click();
 	await page.keyboard.press("Control+a");
 	await page.keyboard.insertText(text);
 	await expect(saveStatus(page)).toHaveText("Saved");
 }
+
+/** Replaces the title line of main.tex in the editor. */
+const retitle = (page: Page, title: string) =>
+	replaceText(page, TITLE, `\\title{${title}}`);
 
 async function commit(page: Page, message: string) {
 	const p = panel(page);
@@ -780,6 +784,29 @@ test("Get latest: a conflict is resolved in the editor and the commit finishes t
 		git(server.paper, "rev-list", "--parents", "-1", "HEAD").split(" "),
 	).toHaveLength(3);
 	expect(onDisk(server)).toContain("\\title{Our Title}");
+});
+
+test("Edits to different words combine: Get latest puts a co-author's word and mine in one line without markers, and the merge waits for a commit", async ({
+	page,
+	github,
+	server,
+}) => {
+	await open(page);
+	const other = coauthor(github);
+	other.push("Wander", "they drift and make", "they wander and make");
+	other.remove();
+	const p = await openPanel(page);
+	await replaceText(page, "never still", "seldom still");
+	await commit(page, "Seldom");
+	await p.getByRole("button", { name: "Get latest" }).click();
+	await expect(
+		p.getByRole("button", { name: "Undo this merge" }),
+	).toBeVisible();
+	expect(onDisk(server)).toContain(
+		"The eyes are seldom still. Even during steady fixation they wander and make",
+	);
+	expect(onDisk(server)).not.toContain("<<<<<<<");
+	git(server.paper, "rev-parse", "--verify", "MERGE_HEAD");
 });
 
 test("Get latest: Undo this merge puts the copy back as it was", async ({

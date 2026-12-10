@@ -340,7 +340,8 @@ Requirements from here on are in `specs/git-workflow.md`.
 | Scenario | Test |
 |---|---|
 | Get latest with uncommitted changes | `internal/server/routes_git_test.go: TestPullRefusesAnyUncommittedChange`; `web/e2e/git.spec.ts: "Get latest with uncommitted changes: the prompt shows, and the merge waits for the confirmed discard"` |
-| Conflict | `internal/server/routes_git_test.go: TestPullMergesAndReportsConflicts`; `web/e2e/git.spec.ts: "Get latest: a conflict is resolved in the editor and the commit finishes the merge"`, `"Get latest: Undo this merge puts the copy back as it was"` |
+| Conflict | `internal/server/routes_git_test.go: TestPullMergesAndReportsConflicts`, `TestPullLeavesOverlappingWordsInAConflictBlock`; `web/e2e/git.spec.ts: "Get latest: a conflict is resolved in the editor and the commit finishes the merge"`, `"Get latest: Undo this merge puts the copy back as it was"` |
+| Edits to different words combine | `internal/server/routes_git_test.go: TestPullCombinesEditsToDifferentWords`; `web/e2e/git.spec.ts: "Edits to different words combine: Get latest puts a co-author's word and mine in one line without markers, and the merge waits for a commit"` |
 | Branch removed on GitHub | `internal/server/routes_git_test.go: TestBranchRemovedOnGitHub`; `web/e2e/git.spec.ts: "Branch removed on GitHub: Get latest explains it and Send puts it back"` |
 
 ## Check GitHub for changes
