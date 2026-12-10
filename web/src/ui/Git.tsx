@@ -643,6 +643,8 @@ export function GitPanel({
 					local={local}
 					busy={busy === "commit" || busy === "abort"}
 					problem={problem}
+					message={message}
+					onMessage={setMessage}
 					onEdit={(path, line) =>
 						// The jump waits for the window to close, which would
 						// otherwise take focus back.
@@ -916,6 +918,39 @@ export function ProblemBox({
 				</button>
 			)}
 			{children && <div className="row">{children}</div>}
+		</div>
+	);
+}
+
+/** Text shown locked, with Edit, which turns it into a field and becomes
+ * Save. Typing changes `value` at once; Save locks it again. */
+export function LockedText({
+	label,
+	value,
+	onChange,
+}: {
+	label: string;
+	value: string;
+	onChange: (value: string) => void;
+}) {
+	const [editing, setEditing] = useState(false);
+	return (
+		<div className="locked-text">
+			<span className="locked-label">{label}</span>
+			{editing ? (
+				<textarea
+					className="locked-value"
+					aria-label={label}
+					rows={2}
+					value={value}
+					onChange={(e) => onChange(e.target.value)}
+				/>
+			) : (
+				<p className="locked-value">{value}</p>
+			)}
+			<button type="button" onClick={() => setEditing(!editing)}>
+				{editing ? "Save" : "Edit"}
+			</button>
 		</div>
 	);
 }

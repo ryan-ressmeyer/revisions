@@ -32,7 +32,7 @@ import {
 import { AUTOSAVE_DELAY_MS, type LoadedFile } from "../core/sync/sync";
 import { failure, isCode } from "./errors";
 import { loadFile } from "./files";
-import { Modal, type Problem, ProblemBox, Spinner } from "./Git";
+import { LockedText, Modal, type Problem, ProblemBox, Spinner } from "./Git";
 
 /** One file of the merge as it is on disk now. */
 interface FileView {
@@ -265,6 +265,8 @@ export function CombineWindow({
 	local,
 	busy,
 	problem,
+	message,
+	onMessage,
 	onEdit,
 	onCommit,
 	onAbort,
@@ -276,6 +278,9 @@ export function CombineWindow({
 	busy: boolean;
 	/** What went wrong with Commit or Undo, from the panel. */
 	problem: Problem | null;
+	/** The merge commit's description: the commit form's. */
+	message: string;
+	onMessage: (message: string) => void;
 	/** Goes to a line of a file in Source, leaving the merge unfinished. */
 	onEdit: (path: string, line: number) => void;
 	onCommit: () => void;
@@ -302,7 +307,7 @@ export function CombineWindow({
 					className="quiet modal-close"
 					onClick={close}
 					disabled={busy}
-					aria-label="Close"
+					aria-label="Close and undo this merge"
 					title="Close and undo this merge"
 				>
 					✕
@@ -318,6 +323,7 @@ export function CombineWindow({
 						</b>
 					)}
 				</p>
+				<LockedText label="Description" value={message} onChange={onMessage} />
 				<div className="row combine-actions">
 					<button
 						type="button"
@@ -343,16 +349,6 @@ export function CombineWindow({
 							Save mine on a new branch, use GitHub's…
 						</button>
 					)}
-					<span className="spacer" />
-					<button
-						type="button"
-						className="quiet"
-						onClick={onAbort}
-						disabled={busy}
-						title="Go back to how your copy was before Get latest (git merge --abort)"
-					>
-						Undo this merge
-					</button>
 				</div>
 				{combine.problem && (
 					<p role="alert" className="alert">

@@ -1947,6 +1947,27 @@ mark.by-theirs {
 	background: var(--warn-bg);
 }
 
+/* A description shown locked, with Edit beside it. */
+.locked-text {
+	display: flex;
+	align-items: baseline;
+	gap: 0.5rem;
+	margin-bottom: 0.75rem;
+}
+
+.locked-label {
+	flex: none;
+	color: var(--muted);
+	font-size: 0.85rem;
+}
+
+.locked-value {
+	flex: 1;
+	min-width: 0;
+	margin: 0;
+	overflow-wrap: anywhere;
+}
+
 .combine-actions {
 	padding-bottom: 0.75rem;
 	margin-bottom: 0.25rem;

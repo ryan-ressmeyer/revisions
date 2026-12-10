@@ -769,6 +769,8 @@ async function conflictBanner(page: Page, github: Fake) {
 
 const SAVE_MINE = "Save mine on a new branch, use GitHub's…";
 const RESOLVED = "Everything is resolved. Commit to finish combining.";
+/** The merge commit's description at the top of a window, while locked. */
+const description = (w: Locator) => w.locator(".locked-text p");
 
 test("Conflict, Choose GitHub's, Back to unresolved, Choose both, Resolve in the card, Back to your edit, Finish in the window: each version is one option saved to the file, Your edit brings back the typing, and Commit at the top waits until no conflict block is left", async ({
 	page,
@@ -801,13 +803,23 @@ test("Conflict, Choose GitHub's, Back to unresolved, Choose both, Resolve in the
 	const commitButton = w.getByRole("button", { name: "Commit", exact: true });
 	await expect(commitButton).toBeDisabled();
 	await expect(commitButton).not.toHaveClass(/primary/);
-	// Every way to finish is in view above the cards.
+	// Every way to finish is in view above the cards, under the description;
+	// ✕ is the only way to undo the merge here.
 	const top = async (name: string) =>
 		(await w.getByRole("button", { name, exact: true }).boundingBox())?.y ??
 		Number.POSITIVE_INFINITY;
 	const cardTop = (await card.boundingBox())?.y ?? 0;
-	for (const name of ["Commit", SAVE_MINE, "Undo this merge"])
+	for (const name of ["Edit", "Commit", SAVE_MINE])
 		expect(await top(name)).toBeLessThan(cardTop);
+	await expect(description(w)).toHaveText(
+		"Combine local changes with GitHub latest",
+	);
+	await expect(
+		w.getByRole("button", { name: "Undo this merge", exact: true }),
+	).toHaveCount(0);
+	await expect(
+		w.getByRole("button", { name: "Close and undo this merge" }),
+	).toHaveAttribute("title", "Close and undo this merge");
 
 	// GitHub's side keeps my edit that did not overlap.
 	await version("GitHub's").check();
@@ -919,7 +931,7 @@ test("Edit in the editor: the window closes and leaves the merge unfinished with
 	expect(onDisk(server)).toContain("\\title{Our Title}");
 });
 
-test("Edits to different words combine, Change an auto-merged passage: Get latest writes a co-author's word and mine in one line, Combine changes shows it auto-merged with both words marked, and choosing Mine and then Auto-merged changes the file", async ({
+test("Edits to different words combine, Change an auto-merged passage, Edit the description: Get latest writes a co-author's word and mine in one line, Combine changes shows it auto-merged with both words marked, choosing Mine and then Auto-merged changes the file, and the description edited at the top is the merge commit's", async ({
 	page,
 	github,
 	server,
@@ -964,6 +976,19 @@ test("Edits to different words combine, Change an auto-merged passage: Get lates
 	await version("Auto-merged").check();
 	await expect.poll(() => onDisk(server)).toContain(combined);
 	await expect(version("Auto-merged")).toBeChecked();
+
+	await w.getByRole("button", { name: "Edit", exact: true }).click();
+	const field = w.getByRole("textbox", { name: "Description" });
+	await expect(field).toHaveValue("Combine local changes with GitHub latest");
+	await field.fill("Take Ada's wander with my seldom");
+	await w.getByRole("button", { name: "Save", exact: true }).click();
+	await expect(field).toHaveCount(0);
+	await expect(description(w)).toHaveText("Take Ada's wander with my seldom");
+	await w.getByRole("button", { name: "Commit", exact: true }).click();
+	await expect(w).toBeHidden();
+	expect(git(server.paper, "log", "-1", "--format=%s")).toBe(
+		"Take Ada's wander with my seldom",
+	);
 });
 
 test("Close the window, Close after a choice: closing undoes the merge at once when nothing was chosen, and after a choice asks first, Cancel keeping the window and the choice", async ({
