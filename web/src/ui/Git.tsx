@@ -49,6 +49,7 @@ import {
 import type { RepoState } from "../api/repo";
 import { layoutGraph } from "../core/graph/graph";
 import { branchChoices, type RefChip, refChips } from "../core/graph/refs";
+import { CombineWindow, passagesWord, useCombine } from "./Combine";
 import { DiffView } from "./Diff";
 import { explain, failure, isCode } from "./errors";
 
@@ -68,7 +69,7 @@ export const UNSAVED =
 export const WRITE_ACCESS =
 	"Sharing needs write access, which the author grants on GitHub.";
 
-interface Problem {
+export interface Problem {
 	text: string;
 	reconnect?: boolean;
 	details?: string;
@@ -128,8 +129,8 @@ export function GitPanel({
 	flush: () => Promise<boolean>;
 	/** Called after anything that may have changed files or the checkout. */
 	onChanged: () => void;
-	/** Opens a file in the editor in Source mode. */
-	onOpenSource: (path: string) => void;
+	/** Opens a file in the editor in Source mode, with the cursor on `line`. */
+	onOpenSource: (path: string, line?: number) => void;
 	/** Opens a file in the editor with the cursor on a line. */
 	onOpenAt: (path: string, line: number) => void;
 	onAuthLost: () => void;
@@ -148,6 +149,13 @@ export function GitPanel({
 	/** The review window: "" for the uncommitted changes, or a commit. */
 	const [review, setReview] = useState<string | null>(null);
 	const [message, setMessage] = useState("");
+	/** The Combine changes window is open. */
+	const [combining, setCombining] = useState(false);
+	const combine = useCombine(
+		id,
+		status?.merging ? status.head : "",
+		state?.hashes,
+	);
 	const heading = useRef<HTMLHeadingElement>(null);
 	useEffect(() => {
 		if (status?.merging) setMessage((m) => m || MERGE_MESSAGE);
@@ -247,7 +255,11 @@ export function GitPanel({
 		go("pull", {
 			label: `Get latest for branch ${status?.branch}`,
 			run: () => gitPull(id),
-			done: (s) => (s.merging ? "" : "Your copy is up to date with GitHub."),
+			done: (s) => {
+				// Stopped on a conflict: Combine changes shows the passages.
+				if (s.merging) setCombining(true);
+				return s.merging ? "" : "Your copy is up to date with GitHub.";
+			},
 		});
 	const send = () =>
 		act(
@@ -293,6 +305,22 @@ export function GitPanel({
 			done: () =>
 				"The editor now shows this version, read-only. Click Read-only: earlier version, at the top, to go back or start a branch.",
 		});
+	};
+	/** Opens Combine changes on the files as they are now. */
+	const openCombine = async () => {
+		setProblem(null);
+		if (!(await flush())) {
+			setProblem({ text: UNSAVED });
+			return;
+		}
+		await combine.reload();
+		setCombining(true);
+	};
+	/** Leaves Combine changes, its choices saved, and then does `next`. */
+	const leaveCombine = async (next?: () => void) => {
+		await combine.settle();
+		setCombining(false);
+		next?.();
 	};
 	const abortMerge = () =>
 		act(
@@ -513,9 +541,9 @@ export function GitPanel({
 			)}
 			{status?.merging && (
 				<MergeBanner
-					conflicts={status.conflicts}
+					left={combine.left}
 					busy={!!busy}
-					onOpen={onOpenSource}
+					onCombine={openCombine}
 					onAbort={abortMerge}
 					onUseGitHub={local ? undefined : () => openDialog("github")}
 				/>
@@ -609,6 +637,27 @@ export function GitPanel({
 				</div>
 			</div>
 
+			{combining && status?.merging && (
+				<CombineWindow
+					combine={combine}
+					local={local}
+					busy={busy === "commit" || busy === "abort"}
+					problem={problem}
+					onEdit={(path, line) =>
+						// The jump waits for the window to close, which would
+						// otherwise take focus back.
+						leaveCombine(() => setTimeout(() => onOpenSource(path, line)))
+					}
+					onCommit={async () => {
+						await combine.settle();
+						if (await commit(message.trim() || MERGE_MESSAGE))
+							setCombining(false);
+					}}
+					onAbort={() => leaveCombine(abortMerge)}
+					onUseGitHub={() => leaveCombine(() => openDialog("github"))}
+					onClose={() => leaveCombine()}
+				/>
+			)}
 			{review !== null && status && (
 				<Modal
 					title={
@@ -873,66 +922,68 @@ export function ProblemBox({
 }
 
 function MergeBanner({
-	conflicts,
+	left,
 	busy,
-	onOpen,
+	onCombine,
 	onAbort,
 	onUseGitHub,
 }: {
-	conflicts: string[];
+	/** Passages that still need a choice; null until known. */
+	left: number | null;
 	busy: boolean;
-	onOpen: (path: string) => void;
+	onCombine: () => void;
 	onAbort: () => void;
 	/** Absent in a local-only project, which has no Get latest. */
 	onUseGitHub?: () => void;
 }) {
 	return (
 		<div role="alert" className="banner warn git-merge">
-			{conflicts.length > 0 ? (
-				<>
-					<p>
-						<b>Your changes and the latest from GitHub change the same lines</b>{" "}
-						(a merge conflict). Open each file below. In the editor, keep the
-						text you want and delete the marker lines that start with{" "}
-						<code>&lt;&lt;&lt;&lt;&lt;&lt;&lt;</code>, <code>=======</code> and{" "}
-						<code>&gt;&gt;&gt;&gt;&gt;&gt;&gt;</code>. Then commit to finish.
-					</p>
-					<ul className="row conflict-files" aria-label="Files with conflicts">
-						{conflicts.map((path) => (
-							<li key={path}>
-								<button type="button" onClick={() => onOpen(path)}>
-									{path}
-								</button>
-							</li>
-						))}
-					</ul>
-				</>
-			) : (
-				<p>
-					<b>Every conflict is resolved.</b> Commit to finish combining your
-					changes with the latest from GitHub.
-				</p>
-			)}
-			{onUseGitHub && (
+			<p>
+				{left === null ? (
+					"Your changes and the latest from GitHub are being combined."
+				) : left > 0 ? (
+					<>
+						<b>{passagesWord(left)}</b> before this merge can be committed:
+						there, your changes and the latest from GitHub change the same
+						words.
+					</>
+				) : (
+					<>
+						<b>{passagesWord(left)}.</b> Read how your changes and the latest
+						from GitHub were combined, then commit to finish.
+					</>
+				)}
+			</p>
+			<div className="row">
+				<button
+					type="button"
+					className="primary"
+					onClick={onCombine}
+					disabled={busy}
+				>
+					Combine changes…
+				</button>
+				{onUseGitHub && (
+					<button
+						type="button"
+						className="quiet"
+						onClick={onUseGitHub}
+						disabled={busy}
+						title="Keep your commits on a new branch on this computer and start again from GitHub's version"
+					>
+						Use GitHub's version…
+					</button>
+				)}
 				<button
 					type="button"
 					className="quiet"
-					onClick={onUseGitHub}
+					onClick={onAbort}
 					disabled={busy}
-					title="Keep your commits on a new branch on this computer and start again from GitHub's version"
+					title="Go back to how your copy was before Get latest (git merge --abort)"
 				>
-					Use GitHub's version…
+					Undo this merge
 				</button>
-			)}
-			<button
-				type="button"
-				className="quiet"
-				onClick={onAbort}
-				disabled={busy}
-				title="Go back to how your copy was before Get latest (git merge --abort)"
-			>
-				Undo this merge
-			</button>
+			</div>
 		</div>
 	);
 }

@@ -726,57 +726,104 @@ test("A co-author's words: Get latest brings a .revisions.toml whose words list 
 	);
 });
 
-/** Commits a title change here and a different one on GitHub, then pulls. */
-async function conflict(page: Page, github: Fake) {
+const combineWindow = (page: Page) =>
+	page.getByRole("dialog", { name: "Combine changes" });
+const mergeBanner = (page: Page) =>
+	panel(page)
+		.getByRole("alert")
+		.filter({ has: page.getByRole("button", { name: "Combine changes…" }) });
+const passage = (w: Locator, n: number, path = "main.tex") =>
+	w.getByRole("region", { name: `Passage ${n} in ${path}` });
+
+/** Commits a title here and a different one on GitHub, then gets the latest,
+ * which stops on the conflict and opens Combine changes. */
+async function conflict(
+	page: Page,
+	github: Fake,
+	mine = "My Title",
+	theirs = "Their Title",
+) {
 	await open(page);
 	const other = coauthor(github);
-	other.push("Their title", TITLE, "\\title{Their Title}");
+	other.push("Their title", TITLE, `\\title{${theirs}}`);
 	other.remove();
 	const p = await openPanel(page);
-	await retitle(page, "My Title");
+	await retitle(page, mine);
 	await commit(page, "My title");
 	await p.getByRole("button", { name: "Get latest" }).click();
-	const banner = p
-		.getByRole("alert")
-		.filter({ has: page.getByRole("button", { name: "Undo this merge" }) });
-	await expect(banner.getByRole("button", { name: "main.tex" })).toBeVisible();
-	return banner;
+	const w = combineWindow(page);
+	await expect(w).toBeVisible();
+	return w;
 }
 
-test("Get latest: a conflict is resolved in the editor and the commit finishes the merge", async ({
+/** {@link conflict}, with the window closed: the merge banner. */
+async function conflictBanner(page: Page, github: Fake) {
+	const w = await conflict(page, github);
+	await w.getByRole("button", { name: "Close" }).click();
+	await expect(w).toBeHidden();
+	return mergeBanner(page);
+}
+
+test("Conflict, Keep theirs, Start over, Keep both, Resolve in the card, Finish in the window: each choice is saved to the file, and Commit waits until no conflict block is left", async ({
 	page,
 	github,
 	server,
 }) => {
-	const banner = await conflict(page, github);
-	await banner.getByRole("button", { name: "main.tex" }).click();
-	await expect(openFileName(page)).toHaveText("main.tex");
+	const w = await conflict(
+		page,
+		github,
+		"Tiny Eye Movements Shape Early Visual Activity",
+		"Fixational Eye Movements Shape Early Visual Signals",
+	);
+	await expect(w).toContainText("Ada Example");
+	await expect(w).toContainText("1 passage needs a choice");
+	const card = passage(w, 1);
+	const box = card.getByRole("textbox");
+	const block =
+		"<<<<<<< Yours\n\\title{Tiny Eye Movements Shape Early Visual Activity}\n=======\n\\title{Tiny Eye Movements Shape Early Visual Signals}\n>>>>>>> GitHub's\n";
+	await expect(box).toHaveValue(block);
+	await expect(card.locator("mark")).toHaveText(["Activity", "Signals"]);
+	const commitButton = w.getByRole("button", { name: "Commit", exact: true });
+	await expect(commitButton).toBeDisabled();
 	await expect(
-		page.getByRole("button", { name: "Source", exact: true }),
-	).toHaveAttribute("aria-pressed", "true");
-	const text = await editorText(page);
-	expect(text).toContain("<<<<<<<");
-
-	// Committing with the markers still in is refused, with a reason.
-	const p = panel(page);
-	await p.getByRole("button", { name: /Uncommitted changes/ }).click();
-	await p.getByRole("button", { name: "Commit", exact: true }).click();
+		w.getByRole("button", { name: "Undo this merge" }),
+	).toBeVisible();
 	await expect(
-		p.getByRole("alert").filter({ hasText: "still contain conflict markers" }),
+		w.getByRole("button", { name: "Use GitHub's version…" }),
 	).toBeVisible();
 
-	const resolved = text.replace(
-		/<<<<<<<[^\n]*\n[^\n]*\n=======\n[^\n]*\n>>>>>>>[^\n]*\n/,
-		"\\title{Our Title}\n",
-	);
-	expect(resolved).not.toContain("<<<<<<<");
-	await editor(page).click();
-	await page.keyboard.press("Control+a");
-	await page.keyboard.insertText(resolved);
-	await expect(saveStatus(page)).toHaveText("Saved");
+	// GitHub's side keeps my edit that did not overlap.
+	await card.getByRole("button", { name: "Keep theirs" }).click();
+	const theirs = "\\title{Tiny Eye Movements Shape Early Visual Signals}\n";
+	await expect(box).toHaveValue(theirs);
+	await expect.poll(() => onDisk(server)).toContain(`${theirs}\\author`);
+	await expect(w).toContainText("No passage needs a choice");
+	await expect(commitButton).toBeEnabled();
 
-	await p.getByRole("button", { name: "Commit", exact: true }).click();
-	await expect(banner).toBeHidden();
+	await card.getByRole("button", { name: "Start over" }).click();
+	await expect(box).toHaveValue(block);
+	await expect.poll(() => onDisk(server)).toContain(block);
+	await expect(w).toContainText("1 passage needs a choice");
+
+	await card.getByRole("button", { name: "Keep both" }).click();
+	await expect
+		.poll(() => onDisk(server))
+		.toContain(
+			"\\title{Tiny Eye Movements Shape Early Visual Activity}\n\\title{Tiny Eye Movements Shape Early Visual Signals}\n\\author",
+		);
+
+	await card.getByRole("button", { name: "Start over" }).click();
+	await expect.poll(() => onDisk(server)).toContain(block);
+	await box.fill("\\title{Our Title}\n");
+	await expect
+		.poll(() => onDisk(server))
+		.toContain("\\title{Our Title}\n\\author");
+	await expect(w).toContainText("No passage needs a choice");
+	await expect(card).toContainText("Resolved");
+
+	await commitButton.click();
+	await expect(w).toBeHidden();
+	await expect(mergeBanner(page)).toBeHidden();
 	await expect(history(page).getByRole("listitem").first()).toContainText(
 		"Combine my changes with the latest from GitHub",
 	);
@@ -786,7 +833,60 @@ test("Get latest: a conflict is resolved in the editor and the commit finishes t
 	expect(onDisk(server)).toContain("\\title{Our Title}");
 });
 
-test("Edits to different words combine: Get latest puts a co-author's word and mine in one line without markers, and the merge waits for a commit", async ({
+test("Edit in the editor: the window closes with the cursor on the passage in Source, the banner counts it and reopens the window, and a commit after editing the markers out finishes the merge", async ({
+	page,
+	github,
+	server,
+}) => {
+	const w = await conflict(page, github);
+	await passage(w, 1)
+		.getByRole("button", { name: "Edit in the editor" })
+		.click();
+	await expect(w).toBeHidden();
+	await expect(openFileName(page)).toHaveText("main.tex");
+	await expect(
+		page.getByRole("button", { name: "Source", exact: true }),
+	).toHaveAttribute("aria-pressed", "true");
+	await expect(page.locator(".cm-activeLine")).toContainText("<<<<<<< Yours");
+	const banner = mergeBanner(page);
+	await expect(banner).toContainText("1 passage needs a choice");
+	await banner.getByRole("button", { name: "Combine changes…" }).click();
+	await expect(passage(w, 1).getByRole("textbox")).toHaveValue(/<<<<<<< Yours/);
+	await w.getByRole("button", { name: "Close" }).click();
+
+	// Committing with the markers still in is refused, with a reason.
+	const p = panel(page);
+	await p.getByRole("button", { name: /Uncommitted changes/ }).click();
+	await p.getByRole("button", { name: "Commit", exact: true }).click();
+	await expect(
+		p.getByRole("alert").filter({ hasText: "still contain conflict markers" }),
+	).toBeVisible();
+
+	const text = await editorText(page);
+	const resolved = text.replace(
+		/<<<<<<<[^\n]*\n[^\n]*\n=======\n[^\n]*\n>>>>>>>[^\n]*\n/,
+		"\\title{Our Title}\n",
+	);
+	expect(resolved).not.toContain("<<<<<<<");
+	await editor(page).click();
+	await page.keyboard.press("Control+a");
+	await page.keyboard.insertText(resolved);
+	await expect(saveStatus(page)).toHaveText("Saved");
+	await expect(banner).toContainText("No passage needs a choice");
+	await banner.getByRole("button", { name: "Combine changes…" }).click();
+	await expect(passage(w, 1)).toContainText("edited by hand");
+	await expect(passage(w, 1)).toContainText("No conflict block is left");
+	await w.getByRole("button", { name: "Close" }).click();
+
+	await p.getByRole("button", { name: "Commit", exact: true }).click();
+	await expect(banner).toBeHidden();
+	expect(
+		git(server.paper, "rev-list", "--parents", "-1", "HEAD").split(" "),
+	).toHaveLength(3);
+	expect(onDisk(server)).toContain("\\title{Our Title}");
+});
+
+test("Edits to different words combine, Change a combined passage: Get latest writes a co-author's word and mine in one line, Combine changes shows it combined with both words marked, and Keep mine and Keep combined change the file", async ({
 	page,
 	github,
 	server,
@@ -799,14 +899,29 @@ test("Edits to different words combine: Get latest puts a co-author's word and m
 	await replaceText(page, "never still", "seldom still");
 	await commit(page, "Seldom");
 	await p.getByRole("button", { name: "Get latest" }).click();
-	await expect(
-		p.getByRole("button", { name: "Undo this merge" }),
-	).toBeVisible();
-	expect(onDisk(server)).toContain(
-		"The eyes are seldom still. Even during steady fixation they wander and make",
-	);
+	const w = combineWindow(page);
+	await expect(w).toContainText("No passage needs a choice");
+	const combined =
+		"The eyes are seldom still. Even during steady fixation they wander and make";
+	expect(onDisk(server)).toContain(combined);
 	expect(onDisk(server)).not.toContain("<<<<<<<");
 	git(server.paper, "rev-parse", "--verify", "MERGE_HEAD");
+	const card = passage(w, 1);
+	await expect(card).toContainText("Combined");
+	await expect(card.locator("mark.by-mine")).toHaveText(["seldom"]);
+	await expect(card.locator("mark.by-theirs")).toHaveText(["wander"]);
+	const keepCombined = card.getByRole("button", { name: "Keep combined" });
+	await expect(keepCombined).toHaveCount(0);
+
+	await card.getByRole("button", { name: "Keep mine" }).click();
+	await expect
+		.poll(() => onDisk(server))
+		.toContain(
+			"The eyes are seldom still. Even during steady fixation they drift and make",
+		);
+	await keepCombined.click();
+	await expect.poll(() => onDisk(server)).toContain(combined);
+	await expect(keepCombined).toHaveCount(0);
 });
 
 test("Get latest: Undo this merge puts the copy back as it was", async ({
@@ -814,7 +929,7 @@ test("Get latest: Undo this merge puts the copy back as it was", async ({
 	github,
 	server,
 }) => {
-	const banner = await conflict(page, github);
+	const banner = await conflictBanner(page, github);
 	await banner.getByRole("button", { name: "Undo this merge" }).click();
 	await expect(banner).toBeHidden();
 	expect(onDisk(server)).toContain("\\title{My Title}");
@@ -826,7 +941,7 @@ test("Send during a merge: nothing is sent, the page says to finish or undo the 
 	page,
 	github,
 }) => {
-	await conflict(page, github);
+	await conflictBanner(page, github);
 	const before = git(bare(github), "rev-parse", "main");
 	const p = panel(page);
 	await p.getByRole("button", { name: "Send", exact: true }).click();
@@ -843,7 +958,7 @@ test("Use GitHub's version, Suggested name taken: the dialog suggests my-changes
 	github,
 	server,
 }) => {
-	const banner = await conflict(page, github);
+	const banner = await conflictBanner(page, github);
 	const mine = git(server.paper, "rev-parse", "HEAD");
 	const now = new Date();
 	const today = [
@@ -1547,7 +1662,7 @@ test("Unfinished merge: a move is refused without a prompt until the merge is fi
 	github,
 	server,
 }) => {
-	await conflict(page, github);
+	await conflictBanner(page, github);
 	const head = git(server.paper, "rev-parse", "HEAD");
 	const p = panel(page);
 	await history(page)

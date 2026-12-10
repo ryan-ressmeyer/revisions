@@ -1861,15 +1861,95 @@ button.danger-button:hover:not(:disabled) {
 	margin-bottom: 0.5rem;
 }
 
-.conflict-files {
-	list-style: none;
-	padding: 0;
+/* Combine changes: one card per passage both sides changed. */
+.combine-head {
+	margin: 0 2.5rem 0.75rem 0;
+}
+
+.combine-file h3 {
+	font-family: var(--mono);
+	font-size: 0.9rem;
+	margin: 0.75rem 0 0.5rem;
+}
+
+.combine-card {
+	border: 1px solid var(--border);
+	border-radius: 6px;
+	padding: 0.75rem;
+	margin-bottom: 0.75rem;
+}
+
+.combine-state {
+	font-weight: 600;
 	margin: 0 0 0.5rem;
 }
 
-.git-merge .conflict-files button {
+.combine-text,
+.combine-box > * {
 	font-family: var(--mono);
 	font-size: 0.85rem;
+	line-height: 1.5;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+.combine-text {
+	margin: 0 0 0.5rem;
+}
+
+/* The box is a textarea over a copy of its text that holds the marks, so the
+   marks sit behind the words they mark. */
+.combine-box {
+	display: grid;
+	margin-bottom: 0.5rem;
+}
+
+.combine-box > * {
+	grid-area: 1 / 1;
+	margin: 0;
+	padding: 0.5rem;
+	border: 1px solid transparent;
+	border-radius: 6px;
+	box-sizing: border-box;
+	width: 100%;
+}
+
+.combine-box textarea {
+	border-color: var(--border);
+	background: transparent;
+	resize: none;
+	overflow: hidden;
+	field-sizing: content;
+}
+
+.combine-backdrop {
+	color: transparent;
+	background: var(--surface);
+}
+
+.combine-backdrop mark {
+	color: transparent;
+	background: var(--warn-bg);
+	border-radius: 2px;
+}
+
+mark.by-mine,
+mark.by-theirs {
+	color: inherit;
+	border-radius: 2px;
+}
+
+.by-mine {
+	background: var(--diff-add-word);
+}
+
+.by-theirs {
+	background: var(--warn-bg);
+}
+
+.combine-foot {
+	padding-top: 0.75rem;
+	border-top: 1px solid var(--border);
 }
 
 .git-problem {

@@ -707,6 +707,49 @@ func TestSendRefusesDuringAMerge(t *testing.T) {
 
 type mergeBody struct {
 	SuggestedBranch string
+	Authors         []string
+	Files           []struct {
+		Path     string
+		Passages []struct{ Before, Ours, Theirs, Yours, GitHub, Merged string }
+		After    string
+	}
+}
+
+// The Combine changes window's view of a merge: who sent the incoming
+// commits, and each passage of each conflicted text file with the texts its
+// card offers. Joined up, the passages are the file as Get latest wrote it.
+func TestMergeDescribesEachPassage(t *testing.T) {
+	h := newOpened(t)
+	h.divergeOn(t, "para.tex",
+		"Intro\nThe eyes are never still during fixation.\nkept\nOne two three.\n",
+		"Intro\nThe eyes are seldom still during fixation.\nkept\nOne TWO three.\n",
+		"Intro\nThe eyes are never still during steady fixation.\nkept\nOne deux three.\n")
+
+	m := ok[mergeBody](t, h.call(t, "GET", testRepo+"/git/merge", nil))
+	if !slices.Equal(m.Authors, []string{"Ada Author"}) || len(m.Files) != 1 || m.Files[0].Path != "para.tex" {
+		t.Fatalf("merge: %+v", m)
+	}
+	f := m.Files[0]
+	if len(f.Passages) != 2 {
+		t.Fatalf("passages: %+v", f.Passages)
+	}
+	combined, overlap := f.Passages[0], f.Passages[1]
+	if combined.Before != "Intro\n" || combined.Ours != "The eyes are seldom still during fixation.\n" ||
+		combined.Theirs != "The eyes are never still during steady fixation.\n" ||
+		combined.Merged != "The eyes are seldom still during steady fixation.\n" || combined.Yours != combined.Merged || combined.GitHub != combined.Merged {
+		t.Fatalf("combined passage: %+v", combined)
+	}
+	if overlap.Before != "kept\n" || overlap.Yours != "One TWO three.\n" || overlap.GitHub != "One deux three.\n" ||
+		overlap.Merged != "<<<<<<< Yours\nOne TWO three.\n=======\nOne deux three.\n>>>>>>> GitHub's\n" {
+		t.Fatalf("overlapping passage: %+v", overlap)
+	}
+	text := f.After
+	for i := len(f.Passages) - 1; i >= 0; i-- {
+		text = f.Passages[i].Before + f.Passages[i].Merged + text
+	}
+	if data, _ := os.ReadFile(filepath.Join(h.clone, "para.tex")); string(data) != text {
+		t.Fatalf("para.tex = %q, the passages join to %q", data, text)
+	}
 }
 
 func (h *hosted) useGitHub(t *testing.T, branch string) *httptest.ResponseRecorder {

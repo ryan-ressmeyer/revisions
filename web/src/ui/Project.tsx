@@ -857,9 +857,9 @@ export function ProjectView({
 		reloadProject();
 	}, [poll, reloadProject]);
 	const openSource = useCallback(
-		(path: string) => {
+		(path: string, line?: number) => {
 			setMode("source");
-			openChosen(path);
+			openChosen(path, line ? { line, column: 0 } : undefined);
 		},
 		[openChosen],
 	);

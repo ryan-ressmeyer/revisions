@@ -1,0 +1,556 @@
+// The Combine changes window: one card for each passage that both sides
+// changed after Get latest, to read how the word merge combined them and to
+// choose where their edits overlap. See "Combining changes" in
+// specs/git-workflow.md.
+import {
+	type ReactNode,
+	useCallback,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
+import type { RepoId } from "../api/client";
+import { gitMerge, type MergeInfo } from "../api/git";
+import { putFile } from "../api/repo";
+import {
+	asEdited,
+	blockMarks,
+	isCombined,
+	keepBoth,
+	lineAt,
+	locate,
+	type MergedFile,
+	needsChoice,
+	type Passage,
+	type Place,
+	passagesLeft,
+	sideMarks,
+} from "../core/merge/merge";
+import { AUTOSAVE_DELAY_MS, type LoadedFile } from "../core/sync/sync";
+import { failure, isCode } from "./errors";
+import { loadFile } from "./files";
+import { Modal, type Problem, ProblemBox, Spinner } from "./Git";
+
+/** One file of the merge as it is on disk now. */
+interface FileView {
+	file: MergedFile;
+	text: string;
+	places: Place[];
+	/** Passages that still need a choice in this file. */
+	left: number;
+}
+
+/** The merge in progress, as the window and the merge banner show it. */
+export interface Combine {
+	merge: MergeInfo | null;
+	/** Null until every file has been read. */
+	view: FileView[] | null;
+	/** Passages that still need a choice; null until known. */
+	left: number | null;
+	problem: string;
+	/** Reads the files again. */
+	reload: () => Promise<void>;
+	/** Puts `text` in place of passage `index` of `path` and saves it: at
+	 * once, or while `typing`, once typing stops. */
+	write: (path: string, index: number, text: string, typing?: boolean) => void;
+	/** Saves what is waiting to be saved, and waits until it is. */
+	settle: () => Promise<void>;
+}
+
+const key = (path: string, index: number) => `${index} ${path}`;
+
+/**
+ * The merge in progress. `merge` changes when a merge starts or ends, and is
+ * "" while none is in progress; `hashes` are the polled hashes of the files
+ * on disk, so a change made elsewhere is read again. Every write goes through
+ * the file save route with the hash it read, as the editor's saves do.
+ */
+export function useCombine(
+	id: RepoId,
+	merge: string,
+	hashes: Record<string, string> | undefined,
+): Combine {
+	const [info, setInfo] = useState<MergeInfo | null>(null);
+	const [texts, setTexts] = useState<Record<string, LoadedFile>>({});
+	const [problem, setProblem] = useState("");
+	const textsRef = useRef(texts);
+	// The text the window last wrote in each passage, which locate looks for.
+	const written = useRef(new Map<string, string>());
+	const queue = useRef(Promise.resolve());
+	const pending = useRef(new Map<string, () => Promise<void>>());
+	const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+
+	const setText = useCallback((path: string, file: LoadedFile) => {
+		textsRef.current = { ...textsRef.current, [path]: file };
+		setTexts(textsRef.current);
+	}, []);
+	/** Runs `task` after every earlier read and write. */
+	const enqueue = useCallback((task: () => Promise<void>) => {
+		const run = queue.current.then(task);
+		queue.current = run.catch(() => {});
+		return run;
+	}, []);
+
+	useEffect(() => {
+		clearTimeout(timer.current);
+		pending.current.clear();
+		written.current.clear();
+		textsRef.current = {};
+		setTexts({});
+		setInfo(null);
+		setProblem("");
+		if (!merge) return;
+		let live = true;
+		gitMerge(id).then(
+			(m) => live && setInfo({ ...m, files: m.files.map(asEdited) }),
+			(error) => live && setProblem(failure(error).text),
+		);
+		return () => {
+			live = false;
+		};
+	}, [id, merge]);
+
+	const reload = useCallback(
+		() =>
+			enqueue(async () => {
+				for (const f of info?.files ?? [])
+					setText(f.path, await loadFile(id, f.path));
+			}).catch((error) => setProblem(failure(error).text)),
+		[id, info, enqueue, setText],
+	);
+	useEffect(() => {
+		reload();
+	}, [reload]);
+	// A file changed on disk: in the editor, or outside Revisions.
+	const changed =
+		info?.files.some((f) => {
+			const polled = hashes?.[f.path];
+			const read = texts[f.path];
+			return polled !== undefined && read && polled !== read.hash;
+		}) ?? false;
+	useEffect(() => {
+		if (changed) reload();
+	}, [changed, reload]);
+
+	const save = useCallback(
+		async (path: string, index: number, text: string) => {
+			const file = info?.files.find((f) => f.path === path);
+			const read = textsRef.current[path];
+			if (!file || !read) return;
+			const writes = file.passages.map((_, i) =>
+				written.current.get(key(path, i)),
+			);
+			const place = locate(read.text, file, writes)[index];
+			if (!place) {
+				setProblem(
+					`${path} was changed by hand where this passage was, so the choice was not saved. Edit it in the editor.`,
+				);
+				return;
+			}
+			const next =
+				read.text.slice(0, place.from) + text + read.text.slice(place.to);
+			try {
+				const saved =
+					next === read.text
+						? read
+						: {
+								text: next,
+								hash: (await putFile(id, path, read.hash, next)).hash,
+							};
+				written.current.set(key(path, index), text);
+				setText(path, saved);
+				setProblem("");
+			} catch (error) {
+				setProblem(failure(error).text);
+				if (isCode(error, "stale")) setText(path, await loadFile(id, path));
+			}
+		},
+		[id, info, setText],
+	);
+	const flush = useCallback(() => {
+		clearTimeout(timer.current);
+		const jobs = [...pending.current.values()];
+		pending.current.clear();
+		return Promise.all(jobs.map((job) => enqueue(job))).then(() => {});
+	}, [enqueue]);
+	const write = useCallback(
+		(path: string, index: number, text: string, typing = false) => {
+			pending.current.set(key(path, index), () => save(path, index, text));
+			clearTimeout(timer.current);
+			if (typing) timer.current = setTimeout(flush, AUTOSAVE_DELAY_MS);
+			else flush();
+		},
+		[save, flush],
+	);
+	const settle = useCallback(async () => {
+		await flush();
+		await queue.current;
+	}, [flush]);
+
+	const view = useMemo(() => {
+		if (!info || info.files.some((f) => !texts[f.path])) return null;
+		return info.files.map((file) => {
+			const text = texts[file.path]?.text ?? "";
+			const writes = file.passages.map((_, i) =>
+				written.current.get(key(file.path, i)),
+			);
+			return {
+				file,
+				text,
+				places: locate(text, file, writes),
+				left: passagesLeft(text, file, writes),
+			};
+		});
+	}, [info, texts]);
+	const left = view ? view.reduce((n, v) => n + v.left, 0) : null;
+	return { merge: info, view, left, problem, reload, write, settle };
+}
+
+/** "1 passage needs a choice", "No passage needs a choice", … */
+export function passagesWord(left: number): string {
+	if (left === 0) return "No passage needs a choice";
+	return left === 1
+		? "1 passage needs a choice"
+		: `${left} passages need a choice`;
+}
+
+/** `text` with each range wrapped in a `<mark>` of its class. */
+function marked(
+	text: string,
+	ranges: { from: number; to: number; className?: string }[],
+): ReactNode {
+	const out: ReactNode[] = [];
+	let at = 0;
+	for (const { from, to, className } of [...ranges].sort(
+		(a, b) => a.from - b.from,
+	)) {
+		if (from < at) continue;
+		out.push(
+			text.slice(at, from),
+			<mark key={from} className={className}>
+				{text.slice(from, to)}
+			</mark>,
+		);
+		at = to;
+	}
+	out.push(text.slice(at));
+	return out;
+}
+
+export function CombineWindow({
+	combine,
+	local,
+	busy,
+	problem,
+	onEdit,
+	onCommit,
+	onAbort,
+	onUseGitHub,
+	onClose,
+}: {
+	combine: Combine;
+	/** A local-only project, which has no Get latest. */
+	local: boolean;
+	busy: boolean;
+	/** What went wrong with Commit or Undo, from the panel. */
+	problem: Problem | null;
+	/** Goes to a line of a file in Source. */
+	onEdit: (path: string, line: number) => void;
+	onCommit: () => void;
+	onAbort: () => void;
+	onUseGitHub: () => void;
+	onClose: () => void;
+}) {
+	const { merge, view, left } = combine;
+	const authors = merge?.authors.length
+		? new Intl.ListFormat("en", { type: "conjunction" }).format(merge.authors)
+		: "your co-authors";
+	return (
+		<Modal title="Combine changes" review busy={busy} onClose={onClose}>
+			<button
+				type="button"
+				className="quiet modal-close"
+				onClick={onClose}
+				disabled={busy}
+				aria-label="Close"
+				title="Close"
+			>
+				✕
+			</button>
+			<p className="combine-head">
+				Your changes and those of {authors}, from GitHub, meet in the passages
+				below.{" "}
+				{left !== null && (
+					<b>
+						{passagesWord(left)}
+						{left === 0 ? ": read them, then commit." : "."}
+					</b>
+				)}
+			</p>
+			{combine.problem && (
+				<p role="alert" className="alert">
+					{combine.problem}
+				</p>
+			)}
+			{problem && <ProblemBox problem={problem} />}
+			<div className="review-body">
+				{view === null ? (
+					<p className="muted">
+						<Spinner /> Reading the merge…
+					</p>
+				) : view.length === 0 ? (
+					<p className="muted">
+						No text file has passages to combine. Commit to finish the merge.
+					</p>
+				) : (
+					view.map((v) => (
+						<div key={v.file.path} className="combine-file">
+							<h3>{v.file.path}</h3>
+							{v.file.passages.map((p, i) => (
+								<Card
+									// biome-ignore lint/suspicious/noArrayIndexKey: passages never move
+									key={i}
+									path={v.file.path}
+									label={`Passage ${i + 1} in ${v.file.path}`}
+									passage={p}
+									text={v.text}
+									place={v.places[i] ?? null}
+									onWrite={(text, typing) =>
+										combine.write(v.file.path, i, text, typing)
+									}
+									onEdit={(line) => onEdit(v.file.path, line)}
+								/>
+							))}
+						</div>
+					))
+				)}
+			</div>
+			<div className="row combine-foot">
+				<button
+					type="button"
+					className="primary"
+					onClick={onCommit}
+					disabled={busy || left !== 0}
+					title={
+						left
+							? "Choose in every passage that needs a choice first"
+							: "Finish combining your changes with the latest from GitHub (git commit)"
+					}
+				>
+					{busy && <Spinner />}Commit
+				</button>
+				<span className="spacer" />
+				{!local && (
+					<button type="button" onClick={onUseGitHub} disabled={busy}>
+						Use GitHub's version…
+					</button>
+				)}
+				<button
+					type="button"
+					className="quiet"
+					onClick={onAbort}
+					disabled={busy}
+					title="Go back to how your copy was before Get latest (git merge --abort)"
+				>
+					Undo this merge
+				</button>
+			</div>
+		</Modal>
+	);
+}
+
+function Card({
+	path,
+	label,
+	passage: p,
+	text,
+	place,
+	onWrite,
+	onEdit,
+}: {
+	path: string;
+	label: string;
+	passage: Passage;
+	/** The whole file as it is now. */
+	text: string;
+	place: Place;
+	onWrite: (text: string, typing?: boolean) => void;
+	onEdit: (line: number) => void;
+}) {
+	if (!place) {
+		const blocks = text.match(/^<<<<<<</gm)?.length ?? 0;
+		const first = text.search(/^<<<<<<</m);
+		return (
+			<section aria-label={label} className="combine-card">
+				<p>
+					This passage was edited by hand, so this window cannot show it.{" "}
+					{blocks === 0
+						? `No conflict block is left in ${path}.`
+						: `${blocks} conflict block${blocks === 1 ? " is" : "s are"} left in ${path}.`}
+				</p>
+				<div className="row">
+					<button
+						type="button"
+						onClick={() => onEdit(first < 0 ? 1 : lineAt(text, first))}
+					>
+						Edit in the editor
+					</button>
+				</div>
+			</section>
+		);
+	}
+	const current = text.slice(place.from, place.to);
+	const edit = () => onEdit(lineAt(text, place.from));
+	return isCombined(p) ? (
+		<Combined
+			label={label}
+			passage={p}
+			current={current}
+			onWrite={onWrite}
+			onEdit={edit}
+		/>
+	) : (
+		<Choice
+			label={label}
+			passage={p}
+			current={current}
+			onWrite={onWrite}
+			onEdit={edit}
+		/>
+	);
+}
+
+interface CardProps {
+	label: string;
+	passage: Passage;
+	/** The passage's text in the file now. */
+	current: string;
+	onWrite: (text: string, typing?: boolean) => void;
+	onEdit: () => void;
+}
+
+/** A passage whose edits all combined. */
+function Combined({ label, passage: p, current, onWrite, onEdit }: CardProps) {
+	const marks = useMemo(() => {
+		const { lines, mine, theirs } = sideMarks(p);
+		const ranges: { from: number; to: number; className: string }[] = [];
+		let at = 0;
+		lines.forEach((line, i) => {
+			for (const [from, to] of mine[i] ?? [])
+				ranges.push({ from: at + from, to: at + to, className: "by-mine" });
+			for (const [from, to] of theirs[i] ?? [])
+				ranges.push({ from: at + from, to: at + to, className: "by-theirs" });
+			at += line.length + 1;
+		});
+		return ranges;
+	}, [p]);
+	const state =
+		current === p.merged
+			? "Combined"
+			: current === p.ours
+				? "Your version"
+				: current === p.theirs
+					? "GitHub's version"
+					: "Changed";
+	return (
+		<section aria-label={label} className="combine-card">
+			<p className="combine-state">
+				{state}
+				{current === p.merged &&
+					": your edits and GitHub's touch different words, so both are kept."}
+			</p>
+			<pre className="combine-text">
+				{current === p.merged ? marked(current, marks) : current}
+			</pre>
+			{current === p.merged && (
+				<p className="help">
+					Marked: <span className="by-mine">your edits</span> and{" "}
+					<span className="by-theirs">GitHub's</span>.
+				</p>
+			)}
+			<div className="row">
+				<button type="button" onClick={() => onWrite(p.ours)}>
+					Keep mine
+				</button>
+				<button type="button" onClick={() => onWrite(p.theirs)}>
+					Keep theirs
+				</button>
+				{current !== p.merged && (
+					<button type="button" onClick={() => onWrite(p.merged)}>
+						Keep combined
+					</button>
+				)}
+				<span className="spacer" />
+				<button type="button" className="quiet" onClick={onEdit}>
+					Edit in the editor
+				</button>
+			</div>
+		</section>
+	);
+}
+
+/** A passage where both sides changed the same words. */
+function Choice({ label, passage: p, current, onWrite, onEdit }: CardProps) {
+	// What the box holds before the file does: a choice or typing on its way.
+	const [typed, setTyped] = useState<string | null>(null);
+	const box = typed ?? current;
+	useEffect(() => {
+		if (typed === current) setTyped(null);
+	}, [typed, current]);
+	const marks = useMemo(
+		() => blockMarks(box).map(([from, to]) => ({ from, to })),
+		[box],
+	);
+	const choose = (text: string, typing = false) => {
+		setTyped(text);
+		onWrite(text, typing);
+	};
+	return (
+		<section aria-label={label} className="combine-card">
+			<p className="combine-state">
+				{needsChoice(box) ? "Needs a choice" : "Resolved"}
+			</p>
+			<p className="help">
+				You and GitHub changed the same words here. The text between{" "}
+				<code>&lt;&lt;&lt;&lt;&lt;&lt;&lt; Yours</code> and <code>=======</code>{" "}
+				is yours; the text between <code>=======</code> and{" "}
+				<code>&gt;&gt;&gt;&gt;&gt;&gt;&gt; GitHub's</code> is GitHub's. Each
+				already has the other side's edits that did not overlap, and the words
+				that differ are marked. Choose a version below, or edit the box to hold
+				the text you want and delete the three marker lines. Every change is
+				saved to the file.
+			</p>
+			<div className="combine-box">
+				<div className="combine-backdrop" aria-hidden="true">
+					{marked(box, marks)}
+					{"\n"}
+				</div>
+				<textarea
+					aria-label="Text of the passage"
+					value={box}
+					spellCheck={false}
+					onChange={(e) => choose(e.target.value, true)}
+				/>
+			</div>
+			<div className="row">
+				<button type="button" onClick={() => choose(p.yours)}>
+					Keep mine
+				</button>
+				<button type="button" onClick={() => choose(p.github)}>
+					Keep theirs
+				</button>
+				<button type="button" onClick={() => choose(keepBoth(p))}>
+					Keep both
+				</button>
+				<button type="button" onClick={() => choose(p.merged)}>
+					Start over
+				</button>
+				<span className="spacer" />
+				<button type="button" className="quiet" onClick={onEdit}>
+					Edit in the editor
+				</button>
+			</div>
+		</section>
+	);
+}

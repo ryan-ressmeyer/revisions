@@ -340,9 +340,21 @@ Requirements from here on are in `specs/git-workflow.md`.
 | Scenario | Test |
 |---|---|
 | Get latest with uncommitted changes | `internal/server/routes_git_test.go: TestPullRefusesAnyUncommittedChange`; `web/e2e/git.spec.ts: "Get latest with uncommitted changes: the prompt shows, and the merge waits for the confirmed discard"` |
-| Conflict | `internal/server/routes_git_test.go: TestPullMergesAndReportsConflicts`, `TestPullLeavesOverlappingWordsInAConflictBlock`; `web/e2e/git.spec.ts: "Get latest: a conflict is resolved in the editor and the commit finishes the merge"`, `"Get latest: Undo this merge puts the copy back as it was"` |
-| Edits to different words combine | `internal/server/routes_git_test.go: TestPullCombinesEditsToDifferentWords`; `web/e2e/git.spec.ts: "Edits to different words combine: Get latest puts a co-author's word and mine in one line without markers, and the merge waits for a commit"` |
+| Conflict | `internal/server/routes_git_test.go: TestPullMergesAndReportsConflicts`, `TestPullLeavesOverlappingWordsInAConflictBlock`; `web/src/core/merge/merge.test.ts: "as Get latest left the file, every passage is found, and the overlapping one needs a choice"`; `web/e2e/git.spec.ts: "Conflict, Keep theirs, Start over, Keep both, Resolve in the card, Finish in the window: each choice is saved to the file, and Commit waits until no conflict block is left"`, `"Edit in the editor: the window closes with the cursor on the passage in Source, the banner counts it and reopens the window, and a commit after editing the markers out finishes the merge"`, `"Get latest: Undo this merge puts the copy back as it was"` |
+| Edits to different words combine | `internal/server/routes_git_test.go: TestPullCombinesEditsToDifferentWords`, `TestMergeDescribesEachPassage`; `web/e2e/git.spec.ts: "Edits to different words combine, Change a combined passage: Get latest writes a co-author's word and mine in one line, Combine changes shows it combined with both words marked, and Keep mine and Keep combined change the file"` |
 | Branch removed on GitHub | `internal/server/routes_git_test.go: TestBranchRemovedOnGitHub`; `web/e2e/git.spec.ts: "Branch removed on GitHub: Get latest explains it and Send puts it back"` |
+
+## Combine changes
+
+| Scenario | Test |
+|---|---|
+| Keep theirs | `internal/server/routes_git_test.go: TestMergeDescribesEachPassage`; `web/src/core/merge/merge.test.ts: "after Keep theirs the passage is found with GitHub's side and no longer needs a choice"`; `web/e2e/git.spec.ts: "Conflict, Keep theirs, Start over, Keep both, Resolve in the card, Finish in the window: each choice is saved to the file, and Commit waits until no conflict block is left"` |
+| Keep both | `web/src/core/merge/merge.test.ts: "Keep both is the collaborator's side followed by GitHub's, on lines of their own"`; `web/e2e/git.spec.ts: "Conflict, Keep theirs, Start over, Keep both, Resolve in the card, Finish in the window: each choice is saved to the file, and Commit waits until no conflict block is left"` |
+| Resolve in the card | `web/src/core/merge/merge.test.ts: "a passage edited by hand is not found, its blocks still count, and text the window wrote is found"`; `web/e2e/git.spec.ts: "Conflict, Keep theirs, Start over, Keep both, Resolve in the card, Finish in the window: each choice is saved to the file, and Commit waits until no conflict block is left"` |
+| Start over | `web/e2e/git.spec.ts: "Conflict, Keep theirs, Start over, Keep both, Resolve in the card, Finish in the window: each choice is saved to the file, and Commit waits until no conflict block is left"` |
+| Change a combined passage | `web/src/core/merge/merge.test.ts: "a combined passage marks the words each side changed"`; `web/e2e/git.spec.ts: "Edits to different words combine, Change a combined passage: Get latest writes a co-author's word and mine in one line, Combine changes shows it combined with both words marked, and Keep mine and Keep combined change the file"` |
+| Edit in the editor | `web/src/core/merge/merge.test.ts: "a passage edited by hand is not found, its blocks still count, and text the window wrote is found"`, `"text changed outside the passages: a passage is still found by the lines around it"`; `web/e2e/git.spec.ts: "Edit in the editor: the window closes with the cursor on the passage in Source, the banner counts it and reopens the window, and a commit after editing the markers out finishes the merge"` |
+| Finish in the window | `web/e2e/git.spec.ts: "Conflict, Keep theirs, Start over, Keep both, Resolve in the card, Finish in the window: each choice is saved to the file, and Commit waits until no conflict block is left"` |
 
 ## Use GitHub's version
 

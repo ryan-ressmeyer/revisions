@@ -1,5 +1,6 @@
 // The Git and pull-request routes under R of the contract in
 // specs/architecture.md. Every POST under git/ answers with the new status.
+import type { MergedFile } from "../core/merge/merge";
 import { type AuthProblem, json, type RepoId } from "./client";
 
 const R = (id: RepoId) => `/api/repos/${id}`;
@@ -157,8 +158,12 @@ export function gitMergeAbort(id: RepoId): Promise<GitStatus> {
 
 /** What the merge in progress needs. */
 export interface MergeInfo {
+	/** The authors of the incoming commits, newest first. */
+	authors: string[];
 	/** A free name for the branch that Use GitHub's version sets the commits aside on. */
 	suggestedBranch: string;
+	/** Each conflicted text file, merged again by words from Git's stages. */
+	files: MergedFile[];
 }
 
 /** Error: 409 `not_merging`. */

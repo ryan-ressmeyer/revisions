@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -508,7 +509,24 @@ func (s *Server) gitMergeInfo(w http.ResponseWriter, r *http.Request, id workspa
 		writeError(w, http.StatusConflict, "not_merging", "No merge is in progress.")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"suggestedBranch": setAsideName(ctx, dir)})
+	out, err := gitx.Run(ctx, dir, "log", "--format=%an", "HEAD..MERGE_HEAD")
+	if err != nil {
+		gitFailed(w, err)
+		return
+	}
+	authors := []string{}
+	for name := range strings.Lines(out) {
+		if name = strings.TrimSpace(name); !slices.Contains(authors, name) {
+			authors = append(authors, name)
+		}
+	}
+	// The word merge again, from the stages, which stay until the commit.
+	files, _, err := gitx.WordMerge(ctx, dir)
+	if err != nil {
+		gitFailed(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"authors": authors, "suggestedBranch": setAsideName(ctx, dir), "files": files})
 }
 
 // fromGetLatest returns the commit of the current branch's GitHub branch while
