@@ -344,6 +344,13 @@ Requirements from here on are in `specs/git-workflow.md`.
 | Edits to different words combine | `internal/server/routes_git_test.go: TestPullCombinesEditsToDifferentWords`; `web/e2e/git.spec.ts: "Edits to different words combine: Get latest puts a co-author's word and mine in one line without markers, and the merge waits for a commit"` |
 | Branch removed on GitHub | `internal/server/routes_git_test.go: TestBranchRemovedOnGitHub`; `web/e2e/git.spec.ts: "Branch removed on GitHub: Get latest explains it and Send puts it back"` |
 
+## Use GitHub's version
+
+| Scenario | Test |
+|---|---|
+| Use GitHub's version | `internal/server/routes_git_test.go: TestUseGitHubsVersion`, `TestUseGitHubsVersionStepFails`; `web/e2e/git.spec.ts: "Use GitHub's version, Suggested name taken: the dialog suggests my-changes-<today>-2, then the copy matches GitHub, my commit is on that branch, and GitHub is unchanged"` |
+| Suggested name taken | `internal/server/routes_git_test.go: TestUseGitHubsVersion`; `web/e2e/git.spec.ts: "Use GitHub's version, Suggested name taken: the dialog suggests my-changes-<today>-2, then the copy matches GitHub, my commit is on that branch, and GitHub is unchanged"` |
+
 ## Check GitHub for changes
 
 | Scenario | Test |

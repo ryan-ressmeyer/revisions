@@ -705,6 +705,112 @@ func TestSendRefusesDuringAMerge(t *testing.T) {
 	}
 }
 
+type mergeBody struct {
+	SuggestedBranch string
+}
+
+func (h *hosted) useGitHub(t *testing.T, branch string) *httptest.ResponseRecorder {
+	t.Helper()
+	return h.call(t, "POST", testRepo+"/git/merge/use-github", map[string]string{"branch": branch})
+}
+
+// conflictOnMain commits a line here that the author changed on GitHub, gets
+// the latest, and returns the collaborator's commit and the author's copy.
+func (h *hosted) conflictOnMain(t *testing.T) (mine, author string) {
+	t.Helper()
+	author = h.authorClone(t)
+	authorCommit(t, author, "main.tex", "the author's line\n")
+	write(t, h.clone, "main.tex", "the collaborator's line\n")
+	h.commit(t, "Collaborator edit")
+	mine = h.head(t)
+	if st := ok[statusBody](t, h.call(t, "POST", testRepo+"/git/pull", nil)); !st.Merging {
+		t.Fatalf("the pull did not stop in a merge: %+v", st)
+	}
+	return mine, author
+}
+
+// Scenarios: Use GitHub's version, Suggested name taken. The collaborator's
+// commits stay on a new branch here, the current branch and its files become
+// GitHub's, and nothing that is not part of the merge is lost.
+func TestUseGitHubsVersion(t *testing.T) {
+	h := newOpened(t)
+	wantError(t, h.call(t, "GET", testRepo+"/git/merge", nil), 409, "not_merging")
+	wantError(t, h.useGitHub(t, "aside"), 409, "not_merging")
+	mine, author := h.conflictOnMain(t)
+
+	// While the merge waits, GitHub moves on and adds a file that is also
+	// here outside Git; another file is changed outside the conflicts.
+	theirs := authorCommit(t, author, "notes.tex", "the author's notes\n")
+	ok[statusBody](t, h.call(t, "POST", testRepo+"/git/fetch", nil))
+	write(t, h.clone, "notes.tex", "my own notes\n")
+	write(t, h.clone, "refs.bib", "% edited during the merge\n")
+	write(t, h.clone, "scratch.txt", "GitHub has no such file\n")
+
+	name := "my-changes-" + time.Now().Format("2006-01-02")
+	gitIn(t, h.clone, "branch", name, "origin/main")
+	gitIn(t, author, "push", "--quiet", "origin", "HEAD:refs/heads/"+name+"-2")
+	ok[statusBody](t, h.call(t, "POST", testRepo+"/git/fetch", nil))
+	if got := ok[mergeBody](t, h.call(t, "GET", testRepo+"/git/merge", nil)).SuggestedBranch; got != name+"-3" {
+		t.Fatalf("suggested %q, want %q", got, name+"-3")
+	}
+
+	// Refusals come before any step.
+	before := tree(t, h.clone)
+	wantError(t, h.useGitHub(t, name), 409, "branch_exists")
+	wantError(t, h.useGitHub(t, name+"-2"), 409, "branch_exists")
+	wantError(t, h.useGitHub(t, "bad..name"), 400, "bad_branch")
+	e := errorBody(t, h.useGitHub(t, name+"-3"), 409, "dirty")
+	if files, _ := json.Marshal(e["files"]); string(files) != `["notes.tex","refs.bib"]` {
+		t.Errorf("files that would be lost = %s", files)
+	}
+	if !maps.Equal(tree(t, h.clone), before) || !hasRef(h.clone, "MERGE_HEAD") || hasRef(h.clone, "refs/heads/"+name+"-3") {
+		t.Fatal("a refusal changed the copy")
+	}
+
+	os.Remove(filepath.Join(h.clone, "notes.tex"))
+	gitIn(t, h.clone, "checkout", "--", "refs.bib")
+	st := ok[statusBody](t, h.useGitHub(t, name+"-3"))
+	if st.Merging || st.Branch == nil || *st.Branch != "main" || st.Head != theirs || st.files() != "untracked scratch.txt" {
+		t.Fatalf("status after: %+v", st)
+	}
+	if got := gitIn(t, h.clone, "rev-parse", name+"-3"); got != mine {
+		t.Fatalf("the set-aside branch is at %s, want %s", got, mine)
+	}
+	if got := tree(t, h.clone); got["main.tex"] != "the author's line\n" || got["notes.tex"] != "the author's notes\n" {
+		t.Fatalf("the files are not GitHub's: %q, %q", got["main.tex"], got["notes.tex"])
+	}
+	if hasRef(h.bare, "refs/heads/"+name+"-3") || gitIn(t, h.bare, "rev-parse", "main") != theirs {
+		t.Fatal("GitHub changed")
+	}
+}
+
+// A step that fails is reported with the steps done before it, and nothing is
+// retried.
+func TestUseGitHubsVersionStepFails(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("needs a folder this user cannot write to")
+	}
+	h := newOpened(t)
+	mine, author := h.conflictOnMain(t)
+	// GitHub moves on in a folder that this copy cannot write to.
+	authorCommit(t, author, "sections/methods.tex", "the author's methods\n")
+	ok[statusBody](t, h.call(t, "POST", testRepo+"/git/fetch", nil))
+	sections := filepath.Join(h.clone, "sections")
+	os.Chmod(sections, 0o555)
+	t.Cleanup(func() { os.Chmod(sections, 0o755) })
+
+	e := errorBody(t, h.useGitHub(t, "aside"), 502, "git_failed")
+	if done, _ := json.Marshal(e["done"]); string(done) != `["undone","branch"]` {
+		t.Fatalf("done = %s", done)
+	}
+	if st := h.status(t); st.Merging || st.Branch == nil || *st.Branch != "main" || st.Head != mine {
+		t.Fatalf("status after: %+v", st)
+	}
+	if got := gitIn(t, h.clone, "rev-parse", "aside"); got != mine {
+		t.Fatalf("aside is at %s, want %s", got, mine)
+	}
+}
+
 // Scenario: Get latest with uncommitted changes. Git would merge here, because
 // the incoming commit touches another file; Revisions refuses all the same.
 func TestPullRefusesAnyUncommittedChange(t *testing.T) {

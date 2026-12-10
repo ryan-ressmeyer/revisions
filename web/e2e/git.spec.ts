@@ -838,6 +838,45 @@ test("Send during a merge: nothing is sent, the page says to finish or undo the 
 	expect(git(bare(github), "rev-parse", "main")).toBe(before);
 });
 
+test("Use GitHub's version, Suggested name taken: the dialog suggests my-changes-<today>-2, then the copy matches GitHub, my commit is on that branch, and GitHub is unchanged", async ({
+	page,
+	github,
+	server,
+}) => {
+	const banner = await conflict(page, github);
+	const mine = git(server.paper, "rev-parse", "HEAD");
+	const now = new Date();
+	const today = [
+		now.getFullYear(),
+		String(now.getMonth() + 1).padStart(2, "0"),
+		String(now.getDate()).padStart(2, "0"),
+	].join("-");
+	git(server.paper, "branch", `my-changes-${today}`);
+	const onGitHub = git(bare(github), "for-each-ref");
+
+	await banner.getByRole("button", { name: "Use GitHub's version…" }).click();
+	const dialog = page.getByRole("dialog", { name: "Use GitHub's version" });
+	await expect(dialog).toContainText("Nothing is sent to GitHub");
+	await expect(dialog.getByLabel("Name of the branch")).toHaveValue(
+		`my-changes-${today}-2`,
+	);
+	await dialog.getByRole("button", { name: "Use GitHub's version" }).click();
+	await expect(dialog).toBeHidden();
+	await expect(banner).toBeHidden();
+	await expect(panel(page).getByRole("status")).toContainText(
+		`Your commits are on branch my-changes-${today}-2`,
+	);
+	expect(git(server.paper, "branch", "--show-current")).toBe("main");
+	expect(git(server.paper, "rev-parse", "HEAD")).toBe(
+		git(bare(github), "rev-parse", "main"),
+	);
+	expect(git(server.paper, "rev-parse", `my-changes-${today}-2`)).toBe(mine);
+	expect(git(server.paper, "status", "--porcelain")).toBe("");
+	expect(onDisk(server)).toContain("\\title{Their Title}");
+	await expect.poll(() => editorText(page)).toContain("\\title{Their Title}");
+	expect(git(bare(github), "for-each-ref")).toBe(onGitHub);
+});
+
 test("Branch removed on GitHub: Get latest explains it and Send puts it back", async ({
 	page,
 	github,

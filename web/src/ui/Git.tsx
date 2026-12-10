@@ -35,13 +35,16 @@ import {
 	gitForcePush,
 	gitForcePushPreview,
 	gitLog,
+	gitMerge,
 	gitMergeAbort,
 	gitPull,
 	gitPush,
 	gitStatus,
+	gitUseGitHub,
 	gitViewVersion,
 	type PullRequest,
 	type PullStep,
+	type SetAsideStep,
 } from "../api/git";
 import type { RepoState } from "../api/repo";
 import { layoutGraph } from "../core/graph/graph";
@@ -92,7 +95,7 @@ interface Log {
 	pulls: PullRequest[];
 }
 
-type DialogName = "branch" | "pull" | "force" | "discard";
+type DialogName = "branch" | "pull" | "force" | "discard" | "github";
 
 /** The page's last check for changes on GitHub. */
 export interface GitHubCheck {
@@ -514,6 +517,7 @@ export function GitPanel({
 					busy={!!busy}
 					onOpen={onOpenSource}
 					onAbort={abortMerge}
+					onUseGitHub={local ? undefined : () => openDialog("github")}
 				/>
 			)}
 			{problem && (
@@ -715,6 +719,22 @@ export function GitPanel({
 					onClose={() => closeDialog()}
 				/>
 			)}
+			{dialog === "github" && status?.branch && (
+				<UseGitHubDialog
+					id={id}
+					branch={status.branch}
+					flush={flush}
+					after={after}
+					onAuthLost={onAuthLost}
+					onDone={(s, name) => {
+						setStatus(s);
+						closeDialog(
+							`You are on branch ${s.branch}, which now matches GitHub. Your commits are on branch ${name} on this computer. Nothing was sent.`,
+						);
+					}}
+					onClose={() => closeDialog()}
+				/>
+			)}
 			{dialog === "discard" && status && (
 				<DiscardDialog
 					id={id}
@@ -857,11 +877,14 @@ function MergeBanner({
 	busy,
 	onOpen,
 	onAbort,
+	onUseGitHub,
 }: {
 	conflicts: string[];
 	busy: boolean;
 	onOpen: (path: string) => void;
 	onAbort: () => void;
+	/** Absent in a local-only project, which has no Get latest. */
+	onUseGitHub?: () => void;
 }) {
 	return (
 		<div role="alert" className="banner warn git-merge">
@@ -889,6 +912,17 @@ function MergeBanner({
 					<b>Every conflict is resolved.</b> Commit to finish combining your
 					changes with the latest from GitHub.
 				</p>
+			)}
+			{onUseGitHub && (
+				<button
+					type="button"
+					className="quiet"
+					onClick={onUseGitHub}
+					disabled={busy}
+					title="Keep your commits on a new branch on this computer and start again from GitHub's version"
+				>
+					Use GitHub's version…
+				</button>
 			)}
 			<button
 				type="button"
@@ -1695,6 +1729,115 @@ function PullDialog({
 					</button>
 					<button type="submit" className="primary" disabled={busy}>
 						Open pull request
+					</button>
+				</div>
+			</form>
+		</Modal>
+	);
+}
+
+/** What a failed Use GitHub's version did, from the error's `done`; "" when
+ * it did nothing. */
+function setAsideDone(error: unknown, name: string, branch: string): string {
+	const done =
+		error instanceof ApiError && Array.isArray(error.extra.done)
+			? (error.extra.done as SetAsideStep[])
+			: [];
+	if (done.length === 0) return "";
+	return [
+		"The merge was undone.",
+		done.includes("branch")
+			? `Your commits are on branch ${name} on this computer.`
+			: "No branch was created.",
+		done.includes("files")
+			? `The files are GitHub's version, but branch ${branch} was left where it was.`
+			: `Branch ${branch} was left as it was.`,
+		"Nothing was sent to GitHub, and nothing was retried.",
+	].join(" ");
+}
+
+/** Use GitHub's version: the commits go aside on a new local branch, and the
+ * current branch returns to GitHub's version, in place of the merge. */
+function UseGitHubDialog({
+	id,
+	branch,
+	flush,
+	after,
+	onAuthLost,
+	onDone,
+	onClose,
+}: {
+	id: RepoId;
+	/** The current branch. */
+	branch: string;
+	flush: () => Promise<boolean>;
+	after: () => void;
+	onAuthLost: () => void;
+	/** Done; `name` holds the commits set aside. */
+	onDone: (status: GitStatus, name: string) => void;
+	onClose: () => void;
+}) {
+	const [name, setName] = useState("");
+	const [problem, setProblem] = useState<Problem | null>(null);
+	const [busy, setBusy] = useState(false);
+	useEffect(() => {
+		gitMerge(id).then(
+			(m) => setName((n) => n || m.suggestedBranch),
+			(error) => setProblem(problemOf(error)),
+		);
+	}, [id]);
+
+	const confirm = async (event: FormEvent) => {
+		event.preventDefault();
+		setProblem(null);
+		if (!(await flush())) {
+			setProblem({ text: UNSAVED });
+			return;
+		}
+		const aside = name.trim();
+		setBusy(true);
+		try {
+			onDone(await gitUseGitHub(id, aside), aside);
+		} catch (error) {
+			if (isCode(error, "auth_required")) onAuthLost();
+			const p = problemOf(error);
+			const steps = setAsideDone(error, aside, branch);
+			setProblem({ ...p, text: steps ? `${steps} Why: ${p.text}` : p.text });
+			after();
+		} finally {
+			setBusy(false);
+		}
+	};
+
+	return (
+		<Modal title="Use GitHub's version" busy={busy} onClose={onClose}>
+			<p>
+				Your copy of <b>{branch}</b> goes back to GitHub's version, without your
+				commits. Your commits that GitHub does not have move to a new branch on
+				this computer, which you can switch to under Branch…. Choices made in
+				this merge are dropped. Nothing is sent to GitHub.
+			</p>
+			<form className="settings" onSubmit={confirm}>
+				<label>
+					Name of the branch for your commits
+					<input
+						value={name}
+						onChange={(e) => setName(e.target.value)}
+						required
+						spellCheck={false}
+					/>
+				</label>
+				{problem && <ProblemBox problem={problem} />}
+				<div className="row end">
+					<button type="button" onClick={onClose}>
+						Cancel
+					</button>
+					<button
+						type="submit"
+						className="primary"
+						disabled={busy || !name.trim()}
+					>
+						{busy && <Spinner />}Use GitHub's version
 					</button>
 				</div>
 			</form>

@@ -96,6 +96,8 @@ func (s *Server) registerGit(mux *http.ServeMux) {
 	mux.HandleFunc("POST "+R+"/git/fetch", change(remote(s.gitFetch)))
 	mux.HandleFunc("POST "+R+"/git/pull", change(remote(s.gitPull)))
 	mux.HandleFunc("POST "+R+"/git/merge/abort", change(s.gitMergeAbort))
+	mux.HandleFunc("GET "+R+"/git/merge", read(s.gitMergeInfo))
+	mux.HandleFunc("POST "+R+"/git/merge/use-github", change(remote(s.gitUseGitHub)))
 	mux.HandleFunc("POST "+R+"/git/push", change(remote(s.gitPush)))
 	mux.HandleFunc("GET "+R+"/git/force-push/preview", change(remote(s.gitForcePreview))) // it fetches
 	mux.HandleFunc("POST "+R+"/git/force-push", change(remote(s.gitForcePush)))
@@ -480,6 +482,121 @@ func (s *Server) gitMergeAbort(w http.ResponseWriter, r *http.Request, id worksp
 	}
 }
 
+// branchTaken reports whether a branch name exists here or on GitHub, as of the
+// last fetch.
+func branchTaken(ctx context.Context, dir, name string) bool {
+	_, local, _ := gitx.Resolve(ctx, dir, "refs/heads/"+name)
+	_, remote, _ := gitx.Resolve(ctx, dir, "refs/remotes/origin/"+name)
+	return local || remote
+}
+
+// setAsideName suggests a branch for the collaborator's commits:
+// my-changes-<today>, with -2, -3, and so on when that is taken.
+func setAsideName(ctx context.Context, dir string) string {
+	base := "my-changes-" + time.Now().Format("2006-01-02")
+	name := base
+	for n := 2; branchTaken(ctx, dir, name); n++ {
+		name = base + "-" + strconv.Itoa(n)
+	}
+	return name
+}
+
+// gitMergeInfo answers GET R/git/merge: what the merge in progress needs.
+func (s *Server) gitMergeInfo(w http.ResponseWriter, r *http.Request, id workspace.RepoID, dir string) {
+	ctx := r.Context()
+	if _, merging, _ := gitx.Resolve(ctx, dir, "MERGE_HEAD"); !merging {
+		writeError(w, http.StatusConflict, "not_merging", "No merge is in progress.")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"suggestedBranch": setAsideName(ctx, dir)})
+}
+
+// fromGetLatest returns the commit of the current branch's GitHub branch while
+// the merge in progress is one Get latest started: of that branch, as of the
+// last fetch or an earlier one.
+func fromGetLatest(ctx context.Context, dir string) (string, bool) {
+	merging, inMerge, _ := gitx.Resolve(ctx, dir, "MERGE_HEAD")
+	upstream, tracked, _ := gitx.Resolve(ctx, dir, "@{upstream}")
+	if !inMerge || !tracked {
+		return "", false
+	}
+	yes, _ := gitx.IsAncestor(ctx, dir, merging, upstream)
+	return upstream, yes
+}
+
+// gitUseGitHub takes GitHub's version in place of the merge from Get latest:
+// it undoes the merge, keeps the collaborator's commits on the new branch
+// body.Branch, and moves the current branch and its files to its GitHub
+// branch. It sends nothing. Every refusal comes before the first step; a later
+// failure names the steps done.
+func (s *Server) gitUseGitHub(w http.ResponseWriter, r *http.Request, id workspace.RepoID, dir string) {
+	var body struct {
+		Branch string `json:"branch"`
+	}
+	if !readJSON(w, r, &body) {
+		return
+	}
+	ctx := r.Context()
+	steps, done := httptest.NewRecorder(), []string{}
+	defer func() { answerSteps(w, steps, done) }()
+	if !s.holdSaves(func() bool {
+		st, ok := onBranch(steps, r, dir)
+		if !ok {
+			return false
+		}
+		upstream, ok := fromGetLatest(ctx, dir)
+		switch {
+		case !ok:
+			writeError(steps, http.StatusConflict, "not_merging", "No merge from Get latest is in progress.")
+			return false
+		case gitx.CheckBranchName(ctx, dir, body.Branch) != nil:
+			writeError(steps, http.StatusBadRequest, "bad_branch", "That is not a valid branch name. Use letters, digits, hyphens, and slashes.")
+			return false
+		case branchTaken(ctx, dir, body.Branch):
+			writeError(steps, http.StatusConflict, "branch_exists", "A branch with that name already exists here or on GitHub. Choose another name.")
+			return false
+		}
+		lost, err := gitx.ChangesOutsideMerge(ctx, dir, st.Head, upstream)
+		switch {
+		case err != nil:
+			gitFailed(steps, err)
+			return false
+		case len(lost) > 0:
+			writeError(steps, http.StatusConflict, "dirty", "Using GitHub's version would lose these files, which are not part of the merge, so nothing was done. Move them out of the folder, or undo the merge and commit them first.", map[string]any{"files": lost})
+			return false
+		}
+		if err := gitx.MergeAbort(ctx, dir); err != nil {
+			gitFailed(steps, err)
+			return false
+		}
+		done = append(done, "undone")
+		// Only while no such branch exists.
+		if err := gitx.MoveBranch(ctx, dir, body.Branch, st.Head, strings.Repeat("0", len(st.Head))); err != nil {
+			gitFailed(steps, err)
+			return false
+		}
+		done = append(done, "branch")
+		if err := gitx.UpdateFiles(ctx, dir, st.Head, upstream); err != nil {
+			gitFailed(steps, err)
+			return false
+		}
+		done = append(done, "files")
+		// Only while the branch is still where the merge began.
+		if err := gitx.MoveBranch(ctx, dir, st.Branch, upstream, st.Head); err != nil {
+			if now, _, _ := gitx.Resolve(ctx, dir, "refs/heads/"+st.Branch); now != st.Head {
+				writeError(steps, http.StatusConflict, "branch_moved", "Branch "+st.Branch+" changed meanwhile, so it was left as it is.")
+			} else {
+				gitFailed(steps, err)
+			}
+			return false
+		}
+		return true
+	}) {
+		return
+	}
+	s.writeStatus(steps, r, id, dir)
+}
+
 // push is the shared tail of push and force-push: it checks the account's
 // permission afresh, pushes the current branch, and answers.
 func (s *Server) push(w http.ResponseWriter, r *http.Request, id workspace.RepoID, dir string, lease *string, rejected func(string) string) {
@@ -788,8 +905,6 @@ func (s *Server) createPull(w http.ResponseWriter, r *http.Request, id workspace
 	}
 	head, onBase := st.Branch, st.Branch == body.Base
 	if onBase {
-		_, local, _ := gitx.Resolve(ctx, dir, "refs/heads/"+body.Branch)
-		_, remote, _ := gitx.Resolve(ctx, dir, "refs/remotes/origin/"+body.Branch)
 		switch {
 		case body.Branch == "":
 			writeError(w, http.StatusConflict, "needs_branch", "You are on "+body.Base+", the branch the pull request goes into. Name a new branch for your commits.")
@@ -797,7 +912,7 @@ func (s *Server) createPull(w http.ResponseWriter, r *http.Request, id workspace
 		case gitx.CheckBranchName(ctx, dir, body.Branch) != nil:
 			writeError(w, http.StatusBadRequest, "bad_branch", "That is not a valid branch name. Use letters, digits, hyphens, and slashes.")
 			return
-		case local || remote:
+		case branchTaken(ctx, dir, body.Branch):
 			writeError(w, http.StatusConflict, "branch_exists", "A branch with that name already exists here or on GitHub. Choose another name.")
 			return
 		}

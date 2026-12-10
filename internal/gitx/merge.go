@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode/utf8"
 )
@@ -114,6 +115,60 @@ func CombineWords(ctx context.Context, dir string) error {
 		}
 	}
 	return nil
+}
+
+// ChangesOutsideMerge lists what undoing the merge and then moving the files
+// from the commit head to the commit target would lose: files changed during
+// the merge outside its conflicts, and files outside Git that target adds.
+func ChangesOutsideMerge(ctx context.Context, dir, head, target string) ([]string, error) {
+	paths := func(args ...string) (map[string]bool, error) {
+		out, err := git(ctx, dir, args...)
+		set := map[string]bool{}
+		for p := range strings.SplitSeq(out, "\x00") {
+			if _, path, found := strings.Cut(p, "\t"); found {
+				p = path // ls-files -u: "<mode> <blob> <stage>\t<path>"
+			}
+			set[p] = p != ""
+		}
+		return set, err
+	}
+	unmerged, err := paths("ls-files", "-u", "-z")
+	if err != nil {
+		return nil, err
+	}
+	changed, err := paths("diff", "--name-only", "-z", "--no-renames")
+	if err != nil {
+		return nil, err
+	}
+	outside, err := paths("ls-files", "--others", "-z")
+	if err != nil {
+		return nil, err
+	}
+	added, err := paths("diff", "--name-only", "-z", "--no-renames", "--diff-filter=A", head, target, "--")
+	if err != nil {
+		return nil, err
+	}
+	lost := []string{}
+	for p := range changed {
+		if changed[p] && !unmerged[p] {
+			lost = append(lost, p)
+		}
+	}
+	for p := range added {
+		if added[p] && outside[p] {
+			lost = append(lost, p)
+		}
+	}
+	slices.Sort(lost)
+	return lost, nil
+}
+
+// UpdateFiles moves the index and the working tree from the commit from to the
+// commit to, as switching branch does. It refuses before writing anything when
+// it would overwrite a change or a file outside Git.
+func UpdateFiles(ctx context.Context, dir, from, to string) error {
+	_, err := git(ctx, dir, "read-tree", "-m", "-u", from, to)
+	return err
 }
 
 // mergeFile merges by lines, as Git groups a conflict's lines, and then merges

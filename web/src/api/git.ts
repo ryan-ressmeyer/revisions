@@ -155,6 +155,32 @@ export function gitMergeAbort(id: RepoId): Promise<GitStatus> {
 	return op("POST", `${R(id)}/git/merge/abort`);
 }
 
+/** What the merge in progress needs. */
+export interface MergeInfo {
+	/** A free name for the branch that Use GitHub's version sets the commits aside on. */
+	suggestedBranch: string;
+}
+
+/** Error: 409 `not_merging`. */
+export function gitMerge(id: RepoId): Promise<MergeInfo> {
+	return json("GET", `${R(id)}/git/merge`);
+}
+
+/** A step of Use GitHub's version, as an error's `done` names it. */
+export type SetAsideStep = "undone" | "branch" | "files";
+
+/**
+ * Takes GitHub's version in place of the merge from Get latest: undoes the
+ * merge, keeps this branch's commits on the new branch `branch`, and moves the
+ * current branch and its files to its GitHub branch. Sends nothing. Errors:
+ * 400 `bad_branch`, 409 `not_merging`, `branch_exists`, `dirty` with `files`
+ * that would be lost, `branch_moved`. An error after a completed step carries
+ * `done`, the {@link SetAsideStep}s completed.
+ */
+export function gitUseGitHub(id: RepoId, branch: string): Promise<GitStatus> {
+	return op("POST", `${R(id)}/git/merge/use-github`, { branch });
+}
+
 /** Errors: 403 `no_push_permission`, 409 `detached`, `rejected`. */
 export function gitPush(id: RepoId): Promise<GitStatus> {
 	return op("POST", `${R(id)}/git/push`);
