@@ -772,7 +772,7 @@ func (h *hosted) conflictOnMain(t *testing.T) (mine, author string) {
 	return mine, author
 }
 
-// Scenarios: Use GitHub's version, Suggested name taken. The collaborator's
+// Scenarios: Save mine on a new branch, Suggested name taken. The collaborator's
 // commits stay on a new branch here, the current branch and its files become
 // GitHub's, and nothing that is not part of the merge is lost.
 func TestUseGitHubsVersion(t *testing.T) {

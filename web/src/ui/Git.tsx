@@ -62,7 +62,7 @@ export const statusWords: Record<FileStatus["status"], string> = {
 	conflicted: "has conflicts",
 };
 
-const MERGE_MESSAGE = "Combine my changes with the latest from GitHub";
+const MERGE_MESSAGE = "Combine local changes with GitHub latest";
 export const UNSAVED =
 	"Your latest edits could not be saved, so nothing was done. See the message above the editor.";
 /** Why a collaborator without push permission cannot share. */
@@ -317,10 +317,10 @@ export function GitPanel({
 		setCombining(true);
 	};
 	/** Leaves Combine changes, its choices saved, and then does `next`. */
-	const leaveCombine = async (next?: () => void) => {
+	const leaveCombine = async (next: () => void) => {
 		await combine.settle();
 		setCombining(false);
-		next?.();
+		next();
 	};
 	const abortMerge = () =>
 		act(
@@ -655,7 +655,6 @@ export function GitPanel({
 					}}
 					onAbort={() => leaveCombine(abortMerge)}
 					onUseGitHub={() => leaveCombine(() => openDialog("github"))}
-					onClose={() => leaveCombine()}
 				/>
 			)}
 			{review !== null && status && (
@@ -971,7 +970,7 @@ function MergeBanner({
 						disabled={busy}
 						title="Keep your commits on a new branch on this computer and start again from GitHub's version"
 					>
-						Use GitHub's version…
+						Save mine on a new branch, use GitHub's…
 					</button>
 				)}
 				<button
@@ -1787,7 +1786,7 @@ function PullDialog({
 	);
 }
 
-/** What a failed Use GitHub's version did, from the error's `done`; "" when
+/** What a failed Save mine on a new branch did, from the error's `done`; "" when
  * it did nothing. */
 function setAsideDone(error: unknown, name: string, branch: string): string {
 	const done =
@@ -1807,7 +1806,7 @@ function setAsideDone(error: unknown, name: string, branch: string): string {
 	].join(" ");
 }
 
-/** Use GitHub's version: the commits go aside on a new local branch, and the
+/** Save mine on a new branch: the commits go aside on a new local branch, and the
  * current branch returns to GitHub's version, in place of the merge. */
 function UseGitHubDialog({
 	id,
@@ -1861,7 +1860,7 @@ function UseGitHubDialog({
 	};
 
 	return (
-		<Modal title="Use GitHub's version" busy={busy} onClose={onClose}>
+		<Modal title="Save mine on a new branch" busy={busy} onClose={onClose}>
 			<p>
 				Your copy of <b>{branch}</b> goes back to GitHub's version, without your
 				commits. Your commits that GitHub does not have move to a new branch on
@@ -1888,7 +1887,7 @@ function UseGitHubDialog({
 						className="primary"
 						disabled={busy || !name.trim()}
 					>
-						{busy && <Spinner />}Use GitHub's version
+						{busy && <Spinner />}Save mine and use GitHub's
 					</button>
 				</div>
 			</form>

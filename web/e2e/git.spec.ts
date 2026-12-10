@@ -756,15 +756,21 @@ async function conflict(
 	return w;
 }
 
-/** {@link conflict}, with the window closed: the merge banner. */
+/** {@link conflict}, with the window left by Edit in the editor: the merge
+ * banner. */
 async function conflictBanner(page: Page, github: Fake) {
 	const w = await conflict(page, github);
-	await w.getByRole("button", { name: "Close" }).click();
+	await passage(w, 1)
+		.getByRole("button", { name: "Edit in the editor" })
+		.click();
 	await expect(w).toBeHidden();
 	return mergeBanner(page);
 }
 
-test("Conflict, Keep theirs, Start over, Keep both, Resolve in the card, Finish in the window: each choice is saved to the file, and Commit waits until no conflict block is left", async ({
+const SAVE_MINE = "Save mine on a new branch, use GitHub's…";
+const RESOLVED = "Everything is resolved. Commit to finish combining.";
+
+test("Conflict, Choose GitHub's, Back to unresolved, Choose both, Resolve in the card, Back to your edit, Finish in the window: each version is one option saved to the file, Your edit brings back the typing, and Commit at the top waits until no conflict block is left", async ({
 	page,
 	github,
 	server,
@@ -779,53 +785,73 @@ test("Conflict, Keep theirs, Start over, Keep both, Resolve in the card, Finish 
 	await expect(w).toContainText("1 passage needs a choice");
 	const card = passage(w, 1);
 	const box = card.getByRole("textbox");
+	const version = (name: string) =>
+		card.getByRole("radio", { name, exact: true });
 	const block =
 		"<<<<<<< Yours\n\\title{Tiny Eye Movements Shape Early Visual Activity}\n=======\n\\title{Tiny Eye Movements Shape Early Visual Signals}\n>>>>>>> GitHub's\n";
 	await expect(box).toHaveValue(block);
 	await expect(card.locator("mark")).toHaveText(["Activity", "Signals"]);
+	await expect(card.locator("label")).toHaveText([
+		"Unresolved",
+		"Mine",
+		"GitHub's",
+		"Both",
+	]);
+	await expect(version("Unresolved")).toBeChecked();
 	const commitButton = w.getByRole("button", { name: "Commit", exact: true });
 	await expect(commitButton).toBeDisabled();
-	await expect(
-		w.getByRole("button", { name: "Undo this merge" }),
-	).toBeVisible();
-	await expect(
-		w.getByRole("button", { name: "Use GitHub's version…" }),
-	).toBeVisible();
+	await expect(commitButton).not.toHaveClass(/primary/);
+	// Every way to finish is in view above the cards.
+	const top = async (name: string) =>
+		(await w.getByRole("button", { name, exact: true }).boundingBox())?.y ??
+		Number.POSITIVE_INFINITY;
+	const cardTop = (await card.boundingBox())?.y ?? 0;
+	for (const name of ["Commit", SAVE_MINE, "Undo this merge"])
+		expect(await top(name)).toBeLessThan(cardTop);
 
 	// GitHub's side keeps my edit that did not overlap.
-	await card.getByRole("button", { name: "Keep theirs" }).click();
+	await version("GitHub's").check();
 	const theirs = "\\title{Tiny Eye Movements Shape Early Visual Signals}\n";
 	await expect(box).toHaveValue(theirs);
+	await expect(version("GitHub's")).toBeChecked();
 	await expect.poll(() => onDisk(server)).toContain(`${theirs}\\author`);
-	await expect(w).toContainText("No passage needs a choice");
+	await expect(w).toContainText(RESOLVED);
 	await expect(commitButton).toBeEnabled();
+	await expect(commitButton).toHaveClass(/primary/);
 
-	await card.getByRole("button", { name: "Start over" }).click();
+	const mine = "\\title{Tiny Eye Movements Shape Early Visual Activity}\n";
+	await version("Mine").check();
+	await expect.poll(() => onDisk(server)).toContain(`${mine}\\author`);
+	await version("Unresolved").check();
 	await expect(box).toHaveValue(block);
 	await expect.poll(() => onDisk(server)).toContain(block);
 	await expect(w).toContainText("1 passage needs a choice");
+	await expect(commitButton).toBeDisabled();
 
-	await card.getByRole("button", { name: "Keep both" }).click();
-	await expect
-		.poll(() => onDisk(server))
-		.toContain(
-			"\\title{Tiny Eye Movements Shape Early Visual Activity}\n\\title{Tiny Eye Movements Shape Early Visual Signals}\n\\author",
-		);
+	await version("Both").check();
+	await expect(box).toHaveValue(mine + theirs);
+	await expect.poll(() => onDisk(server)).toContain(`${mine}${theirs}\\author`);
 
-	await card.getByRole("button", { name: "Start over" }).click();
-	await expect.poll(() => onDisk(server)).toContain(block);
-	await box.fill("\\title{Our Title}\n");
-	await expect
-		.poll(() => onDisk(server))
-		.toContain("\\title{Our Title}\n\\author");
-	await expect(w).toContainText("No passage needs a choice");
+	const ours = "\\title{Our Title}\n";
+	await expect(version("Your edit")).toHaveCount(0);
+	await box.fill(ours);
+	await expect(version("Your edit")).toBeChecked();
+	await expect.poll(() => onDisk(server)).toContain(`${ours}\\author`);
+	await expect(w).toContainText(RESOLVED);
 	await expect(card).toContainText("Resolved");
+
+	await version("GitHub's").check();
+	await expect(box).toHaveValue(theirs);
+	await expect.poll(() => onDisk(server)).toContain(`${theirs}\\author`);
+	await version("Your edit").check();
+	await expect(box).toHaveValue(ours);
+	await expect.poll(() => onDisk(server)).toContain(`${ours}\\author`);
 
 	await commitButton.click();
 	await expect(w).toBeHidden();
 	await expect(mergeBanner(page)).toBeHidden();
 	await expect(history(page).getByRole("listitem").first()).toContainText(
-		"Combine my changes with the latest from GitHub",
+		"Combine local changes with GitHub latest",
 	);
 	expect(
 		git(server.paper, "rev-list", "--parents", "-1", "HEAD").split(" "),
@@ -833,7 +859,7 @@ test("Conflict, Keep theirs, Start over, Keep both, Resolve in the card, Finish 
 	expect(onDisk(server)).toContain("\\title{Our Title}");
 });
 
-test("Edit in the editor: the window closes with the cursor on the passage in Source, the banner counts it and reopens the window, and a commit after editing the markers out finishes the merge", async ({
+test("Edit in the editor: the window closes and leaves the merge unfinished with the cursor on the passage in Source, the banner counts it and reopens the window, and a commit after editing the markers out finishes the merge", async ({
 	page,
 	github,
 	server,
@@ -850,9 +876,13 @@ test("Edit in the editor: the window closes with the cursor on the passage in So
 	await expect(page.locator(".cm-activeLine")).toContainText("<<<<<<< Yours");
 	const banner = mergeBanner(page);
 	await expect(banner).toContainText("1 passage needs a choice");
+	git(server.paper, "rev-parse", "--verify", "MERGE_HEAD");
 	await banner.getByRole("button", { name: "Combine changes…" }).click();
 	await expect(passage(w, 1).getByRole("textbox")).toHaveValue(/<<<<<<< Yours/);
-	await w.getByRole("button", { name: "Close" }).click();
+	await passage(w, 1)
+		.getByRole("button", { name: "Edit in the editor" })
+		.click();
+	await expect(w).toBeHidden();
 
 	// Committing with the markers still in is refused, with a reason.
 	const p = panel(page);
@@ -876,7 +906,10 @@ test("Edit in the editor: the window closes with the cursor on the passage in So
 	await banner.getByRole("button", { name: "Combine changes…" }).click();
 	await expect(passage(w, 1)).toContainText("edited by hand");
 	await expect(passage(w, 1)).toContainText("No conflict block is left");
-	await w.getByRole("button", { name: "Close" }).click();
+	await passage(w, 1)
+		.getByRole("button", { name: "Edit in the editor" })
+		.click();
+	await expect(w).toBeHidden();
 
 	await p.getByRole("button", { name: "Commit", exact: true }).click();
 	await expect(banner).toBeHidden();
@@ -886,7 +919,7 @@ test("Edit in the editor: the window closes with the cursor on the passage in So
 	expect(onDisk(server)).toContain("\\title{Our Title}");
 });
 
-test("Edits to different words combine, Change a combined passage: Get latest writes a co-author's word and mine in one line, Combine changes shows it combined with both words marked, and Keep mine and Keep combined change the file", async ({
+test("Edits to different words combine, Change an auto-merged passage: Get latest writes a co-author's word and mine in one line, Combine changes shows it auto-merged with both words marked, and choosing Mine and then Auto-merged changes the file", async ({
 	page,
 	github,
 	server,
@@ -900,28 +933,73 @@ test("Edits to different words combine, Change a combined passage: Get latest wr
 	await commit(page, "Seldom");
 	await p.getByRole("button", { name: "Get latest" }).click();
 	const w = combineWindow(page);
-	await expect(w).toContainText("No passage needs a choice");
+	await expect(w).toContainText(RESOLVED);
 	const combined =
 		"The eyes are seldom still. Even during steady fixation they wander and make";
 	expect(onDisk(server)).toContain(combined);
 	expect(onDisk(server)).not.toContain("<<<<<<<");
 	git(server.paper, "rev-parse", "--verify", "MERGE_HEAD");
 	const card = passage(w, 1);
-	await expect(card).toContainText("Combined");
+	const version = (name: string) =>
+		card.getByRole("radio", { name, exact: true });
+	await expect(card).toContainText(
+		"Auto-merged: your edits and GitHub's touch different words",
+	);
 	await expect(card.locator("mark.by-mine")).toHaveText(["seldom"]);
 	await expect(card.locator("mark.by-theirs")).toHaveText(["wander"]);
-	const keepCombined = card.getByRole("button", { name: "Keep combined" });
-	await expect(keepCombined).toHaveCount(0);
+	await expect(card.locator("label")).toHaveText([
+		"Auto-merged",
+		"Mine",
+		"GitHub's",
+	]);
+	await expect(version("Auto-merged")).toBeChecked();
 
-	await card.getByRole("button", { name: "Keep mine" }).click();
+	await version("Mine").check();
 	await expect
 		.poll(() => onDisk(server))
 		.toContain(
 			"The eyes are seldom still. Even during steady fixation they drift and make",
 		);
-	await keepCombined.click();
+	await expect(version("Mine")).toBeChecked();
+	await version("Auto-merged").check();
 	await expect.poll(() => onDisk(server)).toContain(combined);
-	await expect(keepCombined).toHaveCount(0);
+	await expect(version("Auto-merged")).toBeChecked();
+});
+
+test("Close the window, Close after a choice: closing undoes the merge at once when nothing was chosen, and after a choice asks first, Cancel keeping the window and the choice", async ({
+	page,
+	github,
+	server,
+}) => {
+	const w = await conflict(page, github);
+	await w.getByRole("button", { name: "Close" }).click();
+	await expect(w).toBeHidden();
+	await expect(mergeBanner(page)).toBeHidden();
+	await expect(page.getByRole("dialog")).toHaveCount(0);
+	expect(onDisk(server)).toContain("\\title{My Title}");
+	expect(git(server.paper, "status", "--porcelain")).toBe("");
+
+	await panel(page).getByRole("button", { name: "Get latest" }).click();
+	const card = passage(w, 1);
+	const theirs = card.getByRole("radio", { name: "GitHub's", exact: true });
+	await theirs.check();
+	await expect.poll(() => onDisk(server)).toContain("\\title{Their Title}");
+	await w.getByRole("button", { name: "Close" }).click();
+	const ask = page.getByRole("dialog", { name: "Close and undo this merge?" });
+	await expect(ask).toContainText("Your choices will be lost.");
+	await ask.getByRole("button", { name: "Cancel" }).click();
+	await expect(ask).toBeHidden();
+	await expect(w).toBeVisible();
+	await expect(theirs).toBeChecked();
+	git(server.paper, "rev-parse", "--verify", "MERGE_HEAD");
+	expect(onDisk(server)).toContain("\\title{Their Title}");
+
+	await page.keyboard.press("Escape");
+	await ask.getByRole("button", { name: "Undo this merge" }).click();
+	await expect(w).toBeHidden();
+	await expect(mergeBanner(page)).toBeHidden();
+	expect(onDisk(server)).toContain("\\title{My Title}");
+	expect(git(server.paper, "status", "--porcelain")).toBe("");
 });
 
 test("Get latest: Undo this merge puts the copy back as it was", async ({
@@ -953,7 +1031,7 @@ test("Send during a merge: nothing is sent, the page says to finish or undo the 
 	expect(git(bare(github), "rev-parse", "main")).toBe(before);
 });
 
-test("Use GitHub's version, Suggested name taken: the dialog suggests my-changes-<today>-2, then the copy matches GitHub, my commit is on that branch, and GitHub is unchanged", async ({
+test("Save mine on a new branch, Suggested name taken: offered in the banner and at the top of the window, the dialog suggests my-changes-<today>-2, then the copy matches GitHub, my commit is on that branch, and GitHub is unchanged", async ({
 	page,
 	github,
 	server,
@@ -969,13 +1047,23 @@ test("Use GitHub's version, Suggested name taken: the dialog suggests my-changes
 	git(server.paper, "branch", `my-changes-${today}`);
 	const onGitHub = git(bare(github), "for-each-ref");
 
-	await banner.getByRole("button", { name: "Use GitHub's version…" }).click();
-	const dialog = page.getByRole("dialog", { name: "Use GitHub's version" });
+	await banner.getByRole("button", { name: SAVE_MINE }).click();
+	const dialog = page.getByRole("dialog", {
+		name: "Save mine on a new branch",
+	});
 	await expect(dialog).toContainText("Nothing is sent to GitHub");
+	await dialog.getByRole("button", { name: "Cancel" }).click();
+	await expect(dialog).toBeHidden();
+	await banner.getByRole("button", { name: "Combine changes…" }).click();
+	const w = combineWindow(page);
+	await w.getByRole("button", { name: SAVE_MINE }).click();
+	await expect(w).toBeHidden();
 	await expect(dialog.getByLabel("Name of the branch")).toHaveValue(
 		`my-changes-${today}-2`,
 	);
-	await dialog.getByRole("button", { name: "Use GitHub's version" }).click();
+	await dialog
+		.getByRole("button", { name: "Save mine and use GitHub's" })
+		.click();
 	await expect(dialog).toBeHidden();
 	await expect(banner).toBeHidden();
 	await expect(panel(page).getByRole("status")).toContainText(

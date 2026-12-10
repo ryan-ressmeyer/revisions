@@ -160,7 +160,7 @@ export function gitMergeAbort(id: RepoId): Promise<GitStatus> {
 export interface MergeInfo {
 	/** The authors of the incoming commits, newest first. */
 	authors: string[];
-	/** A free name for the branch that Use GitHub's version sets the commits aside on. */
+	/** A free name for the branch that Save mine on a new branch sets the commits aside on. */
 	suggestedBranch: string;
 	/** Each conflicted text file, merged again by words from Git's stages. */
 	files: MergedFile[];
@@ -171,7 +171,7 @@ export function gitMerge(id: RepoId): Promise<MergeInfo> {
 	return json("GET", `${R(id)}/git/merge`);
 }
 
-/** A step of Use GitHub's version, as an error's `done` names it. */
+/** A step of Save mine on a new branch, as an error's `done` names it. */
 export type SetAsideStep = "undone" | "branch" | "files";
 
 /**

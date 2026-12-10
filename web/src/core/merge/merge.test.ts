@@ -9,6 +9,7 @@ import {
 	type Passage,
 	passagesLeft,
 	sideMarks,
+	unchanged,
 } from "./merge";
 
 const overlap: Passage = {
@@ -48,13 +49,13 @@ test("as Get latest left the file, every passage is found, and the overlapping o
 	expect(passagesLeft(asLeft, file)).toBe(1);
 });
 
-test("after Keep theirs the passage is found with GitHub's side and no longer needs a choice", () => {
+test("after choosing GitHub's the passage is found with GitHub's side and no longer needs a choice", () => {
 	const text = asLeft.replace(overlap.merged, overlap.github);
 	expect(found(text)).toEqual([overlap.github, combinedText]);
 	expect(passagesLeft(text, file)).toBe(0);
 });
 
-test("Keep both is the collaborator's side followed by GitHub's, on lines of their own", () => {
+test("Both is the collaborator's side followed by GitHub's, on lines of their own", () => {
 	expect(keepBoth(overlap)).toBe(overlap.yours + overlap.github);
 	expect(keepBoth({ ...overlap, yours: "mine", github: "theirs" })).toBe(
 		"mine\ntheirs",
@@ -74,6 +75,17 @@ test("a passage edited by hand is not found, its blocks still count, and text th
 	expect(found(text)).toEqual([null, combinedText]);
 	expect(passagesLeft(text, file)).toBe(1);
 	expect(found(text, [hand])).toEqual([hand, combinedText]);
+});
+
+test("a passage differs from what Get latest wrote once it holds other text or cannot be found, but not when text around it changed", () => {
+	expect(unchanged(asLeft, file)).toBe(true);
+	const chosen = asLeft.replace(overlap.merged, overlap.github);
+	expect(unchanged(chosen, file)).toBe(false);
+	expect(unchanged(asLeft, file, [overlap.github])).toBe(true);
+	const hand = asLeft.replace(overlap.merged, "by hand\n");
+	expect(unchanged(hand, file)).toBe(false);
+	const around = asLeft.replace("\\section{Intro}", "\\section{Introduction}");
+	expect(unchanged(around, file)).toBe(true);
 });
 
 test("an empty passage among blank lines is not guessed once the text around it changed", () => {

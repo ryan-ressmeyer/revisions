@@ -1947,9 +1947,42 @@ mark.by-theirs {
 	background: var(--warn-bg);
 }
 
-.combine-foot {
-	padding-top: 0.75rem;
-	border-top: 1px solid var(--border);
+.combine-actions {
+	padding-bottom: 0.75rem;
+	margin-bottom: 0.25rem;
+	border-bottom: 1px solid var(--border);
+}
+
+/* A card's versions: native radios, each covering its label so the label is
+   the segment. */
+.version {
+	position: relative;
+	padding: 0.25rem 0.6rem;
+	color: var(--muted);
+	cursor: pointer;
+}
+
+.version + .version {
+	border-left: 1px solid var(--border);
+}
+
+.version [type="radio"] {
+	position: absolute;
+	inset: 0;
+	margin: 0;
+	opacity: 0;
+	cursor: pointer;
+}
+
+.version:has(:checked) {
+	background: var(--surface-2);
+	color: var(--text);
+	font-weight: 500;
+}
+
+.version:has(:focus-visible) {
+	outline: 2px solid var(--focus);
+	outline-offset: -2px;
 }
 
 .git-problem {

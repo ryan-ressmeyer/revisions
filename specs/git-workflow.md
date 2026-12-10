@@ -29,7 +29,7 @@ Four gaps in the released workflow shape this spec:
 
 **Receiving changes.** Revisions checks GitHub when a project opens, when Changes & history opens, when the page regains focus, and every 5 minutes. The panel and the top bar show how many commits are waiting and whether GitHub could be reached. Get latest combines them with the collaborator's work [1, Q12, Q13].
 
-**Combining changes.** Where the collaborator and a co-author both changed one passage, Revisions combines the two word by word when their edits touch different words, and waits for the collaborator to read the result before it finishes. Where both changed the same words, the Combine changes window shows Git's conflict block with plain instructions, and Keep mine, Keep theirs, and Keep both resolve it inside the window, or the collaborator edits the block there. Commit in the window finishes the merge. Use GitHub's version… instead keeps the collaborator's commits on a new branch on this computer and returns the shared branch to GitHub's version, so they can start again from it. Undo this merge goes back to how things were before Get latest [12].
+**Combining changes.** Where the collaborator and a co-author both changed one passage, Revisions combines the two word by word when their edits touch different words, and waits for the collaborator to read the result before it finishes. Where both changed the same words, the Combine changes window shows Git's conflict block with plain instructions. Each card offers its versions as one choice, such as Mine, GitHub's, or Both, and the collaborator can also edit the block there; switching between versions never loses what they typed. Commit sits at the top of the window, and the window says when nothing is left to choose. Beside it, Save mine on a new branch, use GitHub's… keeps the collaborator's commits on a new branch on this computer and returns the shared branch to GitHub's version, so they can start again from it. Closing the window, like Undo this merge, goes back to how things were before Get latest [12; 14].
 
 **Sharing.** Send pushes the current branch. Pull request… sends the branch if needed and opens the pull request in one step. A collaborator who revised directly on the shared branch can still package that work as a pull request: Revisions asks for a branch name, moves the unsent commits onto it, and returns the shared branch to match GitHub [1, Q11].
 
@@ -104,16 +104,20 @@ When Get latest stops on a conflict, Revisions merges each conflicted text file 
 
 A file that is not UTF-8 text keeps the collaborator's version, and a file deleted on one side keeps Git's handling, as `specs/architecture.md` describes. The merge stops before its commit even when every passage combines, so the collaborator reads the result first [12, Q1].
 
-**The Combine changes window.** It opens when Get latest stops on a conflict, and from the merge banner while the merge is unfinished. It is the size of the Commit… window. Its heading names the authors of the incoming commits and counts the passages that still need a choice. Below the heading is one card per passage, grouped by file, in file order [12, Q2]:
+**The Combine changes window.** It opens when Get latest stops on a conflict, and from the merge banner while the merge is unfinished. It is the size of the Commit… window. Its heading names the authors of the incoming commits and counts the passages that still need a choice. Once none does, it reads "Everything is resolved. Commit to finish combining." Under the heading, one row holds Commit, Save mine on a new branch, use GitHub's…, and Undo this merge, so every way to finish is in view before the cards. Commit is disabled while any passage needs a choice and highlighted once none does. Below the row is one card per passage, grouped by file, in file order [12, Q2; 14].
 
-- **Combined.** The combined text, with the words each side changed marked. The card offers Keep mine and Keep theirs, and after either, Keep combined.
-- **Needs a choice.** The conflict block in an editable box, with the words that differ marked, and instructions in plain words: the text between `<<<<<<< Yours` and `=======` is the collaborator's, the text between `=======` and `>>>>>>> GitHub's` is GitHub's, and the passage is resolved once the box holds the text wanted and none of the three marker lines. Keep mine, Keep theirs, and Keep both put that version in the box, which stays editable, so the collaborator can try each before moving on. Start over puts the conflict block back [12, Q5].
+Each card offers its versions as one set of options, with the option for the text the file holds selected. Choosing an option puts that version in the passage at once [14]:
 
-Every card also offers Edit in the editor, which closes the window and puts the cursor on the passage in Source. It is a way out, not the path: the merge banner keeps counting the passages that need a choice and reopens the window [12, Q5].
+- **Auto-merged.** The combined text, with the words each side changed marked. The options are Auto-merged, which is selected at first, Mine, and GitHub's.
+- **Needs a choice.** The conflict block in an editable box, with the words that differ marked, and instructions in plain words: the text between `<<<<<<< Yours` and `=======` is the collaborator's, the text between `=======` and `>>>>>>> GitHub's` is GitHub's, and the passage is resolved once the box holds the text wanted and none of the three marker lines. The options are Unresolved, which is the conflict block and is selected at first, Mine, GitHub's, and Both, which is the collaborator's version followed by GitHub's. The box stays editable whichever option is selected [12, Q5].
 
-A choice or an edit in a card is saved to the file as typing in the editor is, with the same protection against stale writes, so the window, the editor, and Commit… show the same text. When the file has been changed in the editor so that the window can no longer find a passage, the card says the file was edited by hand, counts the conflict blocks left in it, and offers Edit in the editor. Commit in the window finishes the merge with the description the commit form prefills during a merge, and is disabled while any passage needs a choice. The window also offers Undo this merge and Use GitHub's version….
+Editing the box adds a last option, Your edit, and selects it. Your edit holds the last text typed in the box, so the collaborator can try another version and come back to their own. On either kind of card, when the file holds text that matches none of the versions, for example after a change in the editor, Your edit holds that text and is selected [14].
 
-**Use GitHub's version.** Offered only while a merge from Get latest is unfinished, in the merge banner and the window. Its dialog says that the collaborator's commits that GitHub lacks move to a new branch on this computer, that choices made in this merge are dropped, and that nothing is sent. It asks for the branch name, suggesting `my-changes-<YYYY-MM-DD>` with `-2`, `-3`, and so on appended when that name exists here or on GitHub. On confirmation Revisions undoes the merge, creates the branch at the current commit, and moves the current branch to its GitHub branch, staying on it. It loses no file or change that is not part of the merge, and changes nothing on GitHub. When a step fails, it says which steps were done and does not retry [12, Q3].
+Every card also offers Edit in the editor, which closes the window, leaves the merge unfinished, and puts the cursor on the passage in Source. It is a way out, not the path: the merge banner keeps counting the passages that need a choice and reopens the window [12, Q5]. Closing the window any other way undoes the merge, as Undo this merge does. When any passage holds text other than what Get latest wrote, the window first asks "Close and undo this merge? Your choices will be lost.", and Cancel keeps it open [14].
+
+A choice or an edit in a card is saved to the file as typing in the editor is, with the same protection against stale writes, so the window, the editor, and Commit… show the same text. When the file has been changed in the editor so that the window can no longer find a passage, the card says the file was edited by hand, counts the conflict blocks left in it, and offers Edit in the editor. Commit in the window finishes the merge with the description the commit form prefills during a merge, "Combine local changes with GitHub latest" [14].
+
+**Save mine on a new branch.** Offered as Save mine on a new branch, use GitHub's… only while a merge from Get latest is unfinished, in the merge banner and at the top of the window [14]. Its dialog, titled Save mine on a new branch, says that the collaborator's commits that GitHub lacks move to a new branch on this computer, that choices made in this merge are dropped, and that nothing is sent. It asks for the branch name, suggesting `my-changes-<YYYY-MM-DD>` with `-2`, `-3`, and so on appended when that name exists here or on GitHub. On confirmation Revisions undoes the merge, creates the branch at the current commit, and moves the current branch to its GitHub branch, staying on it. It loses no file or change that is not part of the merge, and changes nothing on GitHub. When a step fails, it says which steps were done and does not retry [12, Q3].
 
 ### Saves around Git operations
 
@@ -374,55 +378,70 @@ Get latest SHALL fetch and then merge the current branch's GitHub branch. It is 
 
 ### Requirement: Combine changes
 
-During an unfinished merge from Get latest, Revisions SHALL offer the Combine changes window, and SHALL open it when Get latest stops on a conflict. It SHALL show one card per passage both sides changed, name the authors of the incoming commits, and count the passages that need a choice. A combined card SHALL offer Keep mine and Keep theirs. A card that needs a choice SHALL show Git's conflict block in an editable box with plain instructions, SHALL offer Keep mine, Keep theirs, Keep both, and Start over, and SHALL count as resolved once its box holds no marker line. Every card SHALL offer Edit in the editor. Each choice and edit SHALL be saved to the file with the editor's protection against stale writes. Commit in the window SHALL finish the merge and SHALL be disabled while a passage needs a choice. The window SHALL offer Undo this merge and Use GitHub's version… [12, Q2, Q5].
+During an unfinished merge from Get latest, Revisions SHALL offer the Combine changes window, and SHALL open it when Get latest stops on a conflict. It SHALL show one card per passage both sides changed, name the authors of the incoming commits, and count the passages that need a choice. Above the cards it SHALL offer Commit, Save mine on a new branch, use GitHub's…, and Undo this merge. Each card SHALL offer its versions as one set of options, with the option for the text the file holds selected: Auto-merged, Mine, and GitHub's on an auto-merged card, and Unresolved, Mine, GitHub's, and Both on a card that needs a choice, with Auto-merged or Unresolved selected at first. A card that needs a choice SHALL show Git's conflict block in an editable box with plain instructions, and SHALL count as resolved once its box holds no marker line. Once the box is edited, the card SHALL offer Your edit, which SHALL bring back the last text typed. Every card SHALL offer Edit in the editor, which SHALL leave the merge unfinished. Each choice and edit SHALL be saved to the file with the editor's protection against stale writes. Commit SHALL finish the merge, SHALL be disabled while a passage needs a choice, and once none does SHALL be highlighted under a line saying that everything is resolved. Closing the window in any other way SHALL undo the merge, and SHALL ask first when any passage holds text other than what Get latest wrote [12, Q2, Q5; 14].
 
-#### Scenario: Keep theirs
+#### Scenario: Choose GitHub's
 
-- WHEN the user chooses Keep theirs on a passage that needs a choice
-- THEN the box and the file hold GitHub's version of the passage, including the user's edits in it that did not overlap, and the count of passages that need a choice drops by one
+- WHEN the user chooses GitHub's on a passage that needs a choice
+- THEN GitHub's is selected, the box and the file hold GitHub's version of the passage, including the user's edits in it that did not overlap, and the count of passages that need a choice drops by one
 
-#### Scenario: Keep both
+#### Scenario: Choose both
 
-- WHEN the user chooses Keep both on a passage that needs a choice
+- WHEN the user chooses Both on a passage that needs a choice
 - THEN the box and the file hold the user's version followed by GitHub's
 
 #### Scenario: Resolve in the card
 
 - WHEN the user edits the box to keep the text they want and deletes the three marker lines
-- THEN the passage counts as resolved and the file holds the box's text
+- THEN Your edit is selected, the passage counts as resolved, and the file holds the box's text
 
-#### Scenario: Start over
+#### Scenario: Back to your edit
 
-- WHEN the user has chosen Keep mine and then chooses Start over
+- WHEN the user has edited the box, chooses GitHub's, and then chooses Your edit
+- THEN the box and the file hold the text the user typed
+
+#### Scenario: Back to unresolved
+
+- WHEN the user has chosen Mine and then chooses Unresolved
 - THEN the box and the file hold the conflict block again and the passage needs a choice
 
-#### Scenario: Change a combined passage
+#### Scenario: Change an auto-merged passage
 
-- WHEN the user chooses Keep mine on a combined passage
-- THEN the file holds the user's version of that passage, and Keep combined puts the combined text back
+- WHEN the user chooses Mine on an auto-merged passage
+- THEN the file holds the user's version of that passage, and choosing Auto-merged puts the combined text back
 
 #### Scenario: Edit in the editor
 
 - WHEN the user chooses Edit in the editor on a card
-- THEN the window closes, the cursor is on that passage in Source, and the merge banner counts the passages that need a choice and reopens the window
+- THEN the window closes, the merge stays unfinished, the cursor is on that passage in Source, and the merge banner counts the passages that need a choice and reopens the window
 
 #### Scenario: Finish in the window
 
-- WHEN no passage needs a choice and the user chooses Commit in the window
-- THEN Revisions commits the merge with the user's commit and GitHub's as parents, and the merge banner goes away
+- WHEN no passage needs a choice
+- THEN the window says that everything is resolved, Commit at its top is enabled and highlighted, and choosing it commits the merge with the user's commit and GitHub's as parents, after which the merge banner goes away
 
-### Requirement: Use GitHub's version
+#### Scenario: Close the window
 
-While a merge from Get latest is unfinished, Revisions SHALL offer Use GitHub's version… in the merge banner and in Combine changes. Its dialog SHALL say that the user's commits GitHub lacks are kept on a new branch on this computer, that choices made in the merge are dropped, and that nothing is sent, and SHALL ask for the branch name, suggesting `my-changes-<YYYY-MM-DD>` with `-2`, `-3`, and so on when that name exists here or on GitHub. After confirmation Revisions SHALL undo the merge, create the branch at the current commit, and move the current branch to its GitHub branch, staying on it. It SHALL NOT lose any file or change that is not part of the merge, SHALL NOT send anything, and SHALL NOT change GitHub. When a step fails, it SHALL report which steps were done and SHALL NOT retry on its own [12, Q3, Q5].
+- WHEN Get latest has opened Combine changes and the user closes it without choosing anything
+- THEN the merge is undone and the copy is as it was before Get latest
 
-#### Scenario: Use GitHub's version
+#### Scenario: Close after a choice
 
-- WHEN Get latest stops on a conflict and the user chooses Use GitHub's version… and confirms the suggested name
+- WHEN the user has chosen GitHub's on a passage and closes the window
+- THEN Revisions asks before undoing the merge; Cancel keeps the window open with the choice in place, and confirming undoes the merge
+
+### Requirement: Save mine on a new branch
+
+While a merge from Get latest is unfinished, Revisions SHALL offer Save mine on a new branch, use GitHub's… in the merge banner and at the top of Combine changes. Its dialog SHALL say that the user's commits GitHub lacks are kept on a new branch on this computer, that choices made in the merge are dropped, and that nothing is sent, and SHALL ask for the branch name, suggesting `my-changes-<YYYY-MM-DD>` with `-2`, `-3`, and so on when that name exists here or on GitHub. After confirmation Revisions SHALL undo the merge, create the branch at the current commit, and move the current branch to its GitHub branch, staying on it. It SHALL NOT lose any file or change that is not part of the merge, SHALL NOT send anything, and SHALL NOT change GitHub. When a step fails, it SHALL report which steps were done and SHALL NOT retry on its own [12, Q3, Q5].
+
+#### Scenario: Save mine on a new branch
+
+- WHEN Get latest stops on a conflict and the user chooses Save mine on a new branch, use GitHub's… and confirms the suggested name
 - THEN the merge is over, the current branch and the files match GitHub's version, the user's commits are on the new branch on this computer, and nothing on GitHub changed
 
 #### Scenario: Suggested name taken
 
-- WHEN a branch named `my-changes-<today>` already exists and the user chooses Use GitHub's version…
+- WHEN a branch named `my-changes-<today>` already exists and the user chooses Save mine on a new branch, use GitHub's…
 - THEN the dialog suggests `my-changes-<today>-2`
 
 ### Requirement: Check GitHub for changes
@@ -668,6 +687,8 @@ Force-push SHALL list the remote commits it will erase and SHALL use `--force-wi
 
 **Choices in the window with hand edits in the editor.** Replaced by editing inside the card, so that nobody is returned to the editor with conflicts left unexplained [12, Q5].
 
+**Separate Keep buttons on each card, and a window that stays open when closed.** Built first. Rejected after the sandbox walkthroughs: it was unclear that Commit came next, Use GitHub's version… went unnoticed at the bottom of the window, a choice replaced what had been typed in the box, and closing left the merge waiting. The owner expects collaborators to commit the merge whenever the window offers no plain way to keep their own version aside [14].
+
 **Sending the set-aside commits, or opening a pull request from them.** Rejected: nothing reaches GitHub unless the collaborator sends it, and Pull request… from the set-aside branch does that in one step [12, Q3].
 
 **A checkout identity on every save.** Built in the earlier attempt to stop a late save from crossing a switch. Dropped to keep the save contract. A stress test then found the cases that the save ordering in this spec closes [1, Q8, Q14].
@@ -692,7 +713,7 @@ Force-push SHALL list the remote commits it will erase and SHALL use `--force-wi
 
 **`git merge-file`** merges three versions of one file by line. Given the versions one word per line, it merges by word [13].
 
-**VS Code** offers Accept Current Change, Accept Incoming Change, and Accept Both Changes above each conflict in its editor, the choices the cards here offer.
+**VS Code** offers Accept Current Change, Accept Incoming Change, and Accept Both Changes above each conflict in its editor, the choices the cards here offer as Mine, GitHub's, and Both.
 
 **The earlier attempt** [1] contributed the compact read-only indicator, the reason dialog, and confirmed branch deletion, all carried forward in reduced form.
 
@@ -700,7 +721,7 @@ Force-push SHALL list the remote commits it will erase and SHALL use `--force-wi
 
 - Whether the folder dialog opens in front of the browser on macOS and Windows is unchecked. On Linux, with GNOME and `zenity`, it does [10].
 - Whether to merge one local branch into another without a pull request, such as Combine into this branch… in Branch…. Deferred until needed [12, Q4].
-- A conflicted figure or other binary file keeps the collaborator's version without saying so. Combine changes could offer Keep mine or Keep theirs for it once a manuscript conflicts on a figure [12, Q5].
+- A conflicted figure or other binary file keeps the collaborator's version without saying so. Combine changes could offer Mine or GitHub's for it once a manuscript conflicts on a figure [12, Q5].
 
 ## Sources
 
@@ -717,3 +738,4 @@ Force-push SHALL list the remote commits it will erase and SHALL use `--force-wi
 - [11] `notes/feedback-release-02.md`. The first real merge conflict, its four causes, and the fixes chosen, 2026-12-09.
 - [12] `notes/grill-merge-conflicts-01.md`. Interview on combining changes after a conflict, 2026-12-09. Q numbers refer to its questions.
 - [13] `git-merge-file(1)`, Git 2.53.0.
+- [14] `notes/feedback-sandbox-01.md`. The owner's walkthroughs of combining changes against a fake GitHub, and the five changes approved, 2026-12-10.

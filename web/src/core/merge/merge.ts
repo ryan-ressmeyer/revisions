@@ -161,6 +161,19 @@ export function passagesLeft(
 	return left + (rest.match(/^<<<<<<</gm)?.length ?? 0);
 }
 
+/** True while every passage of `file` is found in `text` holding what Get
+ * latest wrote there, so undoing the merge loses no choice. */
+export const unchanged = (
+	text: string,
+	file: MergedFile,
+	written: readonly (string | undefined)[] = [],
+) =>
+	locate(text, file, written).every(
+		(place, i) =>
+			place !== null &&
+			text.slice(place.from, place.to) === file.passages[i]?.merged,
+	);
+
 /** The 1-based line at `offset` in `text`. */
 export const lineAt = (text: string, offset: number) =>
 	text.slice(0, offset).split("\n").length;
