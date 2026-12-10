@@ -49,7 +49,7 @@ The old repository is read-only evidence of earlier choices. It is not a feature
 - bundling or managing a TeX distribution;
 - automatic compilation on edit;
 - document formats other than LaTeX;
-- a merge-conflict UI beyond Git itself, so conflicts are resolved in the raw editor;
+- a merge tool beyond the Combine changes window that `specs/git-workflow.md` describes, which replaced resolving conflicts in the raw editor [36];
 - a reference-management UI, so `.bib` files are edited as raw source and citations are only validated;
 - offline features beyond what the local server provides.
 
@@ -845,3 +845,4 @@ Overleaf also checks spelling in the browser with Hunspell and offers correction
 - [33] `notes/grill-local-projects-01.md`. Interview on linking repositories that are not on GitHub as local-only projects, and on Choose folder…, 2026-12-08, with the estimate of full Forgejo support that preceded it.
 - [34] The owner's request of 2026-12-09, after a dissertation that loads `fontspec` failed to build with pdfLaTeX, for a Copy button on a failed build, so that its error can be pasted elsewhere.
 - [35] The owner's request of the same day that Revisions lead a user to the fix for that failure. The owner chose an action offered by the failure over choosing the engine from the preamble, which would miss packages that a class loads and would switch templates that load `fontspec` only under XeTeX.
+- [36] `notes/grill-merge-conflicts-01.md`. Interview on combining changes after the first real merge conflict, 2026-12-09.
