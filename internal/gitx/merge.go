@@ -41,9 +41,13 @@ func (f MergedFile) Text() string {
 // WordMerge merges every unmerged file that both sides changed again from its
 // index stages (the common ancestor, ours, and theirs). Text files, which are
 // UTF-8 without a NUL byte, are merged by words; the other paths are returned
-// as they are. A path deleted on one side is left out. Stages are read as Git
-// stores them, so a working tree that converts line endings gets the stored
-// ones, which Git converts back on commit.
+// as they are. A path deleted on one side is left out.
+//
+// ponytail: stages are read as Git stores them, so a working tree that
+// converts line endings (core.autocrlf on Windows) gets the stored ones in the
+// merged files, which Git converts back on commit. Read them with
+// `git cat-file --filters` if that shows up as noise; it also runs smudge
+// filters, which may reach the network.
 func WordMerge(ctx context.Context, dir string) (files []MergedFile, other []string, err error) {
 	out, err := git(ctx, dir, "ls-files", "-u", "-z")
 	if err != nil {
@@ -120,6 +124,12 @@ func CombineWords(ctx context.Context, dir string) error {
 // ChangesOutsideMerge lists what undoing the merge and then moving the files
 // from the commit head to the commit target would lose: files changed during
 // the merge outside its conflicts, and files outside Git that target adds.
+//
+// ponytail: every file changed during the merge outside its conflicts is
+// listed, even one that neither side touched, which undoing the merge and
+// moving the files would carry along. Leave out the paths that differ neither
+// between HEAD and the index nor between head and target if that refusal
+// ever gets in the way.
 func ChangesOutsideMerge(ctx context.Context, dir, head, target string) ([]string, error) {
 	paths := func(args ...string) (map[string]bool, error) {
 		out, err := git(ctx, dir, args...)
