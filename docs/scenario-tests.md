@@ -366,6 +366,24 @@ Requirements from here on are in `specs/git-workflow.md`.
 | Save mine on a new branch | `internal/server/routes_git_test.go: TestUseGitHubsVersion`, `TestUseGitHubsVersionStepFails`; `web/e2e/git.spec.ts: "Save mine on a new branch, Suggested name taken: offered in the banner and at the top of the window, the dialog suggests my-changes-<today>-2, then the copy matches GitHub, my commit is on that branch, and GitHub is unchanged"` |
 | Suggested name taken | `internal/server/routes_git_test.go: TestUseGitHubsVersion`; `web/e2e/git.spec.ts: "Save mine on a new branch, Suggested name taken: offered in the banner and at the top of the window, the dialog suggests my-changes-<today>-2, then the copy matches GitHub, my commit is on that branch, and GitHub is unchanged"` |
 
+## Merge branches
+
+| Scenario | Test |
+|---|---|
+| Merge a branch into this one | `internal/server/routes_git_test.go: TestMergeABranchIntoThisOne`, `TestLocalOnlyMergesBranches` |
+| Merge this branch into another | `internal/server/routes_git_test.go: TestMergeThisBranchIntoAnother` |
+| Preview a conflict | `internal/server/routes_git_test.go: TestPreviewAndMergeAConflict` |
+| Merge with a conflict | `internal/server/routes_git_test.go: TestPreviewAndMergeAConflict` |
+| Undo a merge into another branch | `internal/server/routes_git_test.go: TestUndoAMergeIntoAnotherBranch` |
+| Nothing to merge | `internal/server/routes_git_test.go: TestNothingToMergeAndMoveForwardOnly` |
+| Move forward only | `internal/server/routes_git_test.go: TestNothingToMergeAndMoveForwardOnly` |
+| Condensed graph | pending |
+| Merge into a branch only on GitHub | `internal/server/routes_git_test.go: TestMergeIntoABranchOnlyOnGitHub` |
+| Merge with uncommitted changes | `internal/server/routes_git_test.go: TestMergeRefusesUncommittedChangesAndMovedBranches` |
+| Target behind GitHub | `internal/server/routes_git_test.go: TestPreviewAndMergeAConflict` |
+| Changed since the preview | `internal/server/routes_git_test.go: TestMergeRefusesUncommittedChangesAndMovedBranches` |
+| Edit the merge description | `internal/server/routes_git_test.go: TestMergeThisBranchIntoAnother` |
+
 ## Check GitHub for changes
 
 | Scenario | Test |

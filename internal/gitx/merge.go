@@ -2,6 +2,7 @@ package gitx
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -38,60 +39,97 @@ func (f MergedFile) Text() string {
 	return b.String() + f.After
 }
 
-// WordMerge merges every unmerged file that both sides changed again from its
-// index stages (the common ancestor, ours, and theirs). Text files, which are
-// UTF-8 without a NUL byte, are merged by words; the other paths are returned
-// as they are. A path deleted on one side is left out.
+// Labels name the two sides of a conflict block: the current branch's, on the
+// <<<<<<< line, and the incoming one's, on the >>>>>>> line.
+type Labels struct{ Ours, Theirs string }
+
+// GetLatest labels the sides of a merge that Get latest started.
+var GetLatest = Labels{"Yours", "GitHub's"}
+
+// unmerged is one path that Git could not merge.
+type unmerged struct {
+	path  string
+	mode  string    // that of the collaborator's version, stage 2
+	blobs [4]string // at stages 1 to 3, the common ancestor, ours, and theirs
+}
+
+// unmergedPaths reads records "<mode> <blob> <stage>\t<path>", as
+// `ls-files -u` and `merge-tree` print them, by path in order. Only regular
+// files are kept.
+func unmergedPaths(records []string) []*unmerged {
+	byPath := map[string]*unmerged{}
+	var paths []*unmerged
+	for _, record := range records {
+		meta, path, found := strings.Cut(record, "\t")
+		f := strings.Fields(meta) // mode, blob, stage
+		if !found || len(f) != 3 || (f[0] != "100644" && f[0] != "100755") || (f[2] != "1" && f[2] != "2" && f[2] != "3") {
+			continue
+		}
+		u := byPath[path]
+		if u == nil {
+			u = &unmerged{path: path}
+			byPath[path] = u
+			paths = append(paths, u)
+		}
+		u.blobs[f[2][0]-'0'] = f[1]
+		if f[2] == "2" {
+			u.mode = f[0]
+		}
+	}
+	return paths
+}
+
+// bothSides reports whether both sides have the path. One deleted on a side
+// keeps Git's handling.
+func (u *unmerged) bothSides() bool { return u.blobs[2] != "" && u.blobs[3] != "" }
+
+// wordMerge merges the path again by words from its three versions. text is
+// false, and nothing is merged, when a version is not UTF-8 without a NUL byte.
 //
 // ponytail: stages are read as Git stores them, so a working tree that
 // converts line endings (core.autocrlf on Windows) gets the stored ones in the
 // merged files, which Git converts back on commit. Read them with
 // `git cat-file --filters` if that shows up as noise; it also runs smudge
 // filters, which may reach the network.
-func WordMerge(ctx context.Context, dir string) (files []MergedFile, other []string, err error) {
+func (u *unmerged) wordMerge(ctx context.Context, dir string, labels Labels) (f MergedFile, text bool, err error) {
+	var version [4]string
+	for i := 1; i <= 3; i++ {
+		if u.blobs[i] != "" {
+			if version[i], err = git(ctx, dir, "cat-file", "blob", u.blobs[i]); err != nil {
+				return f, false, err
+			}
+		}
+		if !utf8.ValidString(version[i]) || strings.Contains(version[i], "\x00") {
+			return f, false, nil
+		}
+	}
+	f, err = mergeFile(ctx, u.path, version[1], version[2], version[3], labels)
+	return f, err == nil, err
+}
+
+// WordMerge merges every unmerged file that both sides changed again from its
+// index stages, with conflict blocks labelled with labels. Text files are
+// merged by words; the other paths are returned as they are. A path deleted
+// on one side is left out.
+func WordMerge(ctx context.Context, dir string, labels Labels) (files []MergedFile, other []string, err error) {
 	out, err := git(ctx, dir, "ls-files", "-u", "-z")
 	if err != nil {
 		return nil, nil, err
 	}
-	stages := map[string]*[4]string{} // path -> blob at stages 1 to 3
-	var paths []string
-	for record := range strings.SplitSeq(out, "\x00") {
-		meta, path, found := strings.Cut(record, "\t")
-		f := strings.Fields(meta) // mode, blob, stage
-		if !found || len(f) != 3 || (f[0] != "100644" && f[0] != "100755") {
-			continue
-		}
-		if stages[path] == nil {
-			stages[path] = &[4]string{}
-			paths = append(paths, path)
-		}
-		stages[path][f[2][0]-'0'] = f[1]
-	}
 	files = []MergedFile{}
-	for _, path := range paths {
-		s := stages[path]
-		if s[2] == "" || s[3] == "" {
+	for _, u := range unmergedPaths(strings.Split(out, "\x00")) {
+		if !u.bothSides() {
 			continue
 		}
-		var text [4]string
-		isText := true
-		for i := 1; i <= 3; i++ {
-			if s[i] != "" {
-				if text[i], err = git(ctx, dir, "cat-file", "blob", s[i]); err != nil {
-					return nil, nil, err
-				}
-			}
-			isText = isText && utf8.ValidString(text[i]) && !strings.Contains(text[i], "\x00")
-		}
-		if !isText {
-			other = append(other, path)
-			continue
-		}
-		f, err := mergeFile(ctx, path, text[1], text[2], text[3])
-		if err != nil {
+		f, text, err := u.wordMerge(ctx, dir, labels)
+		switch {
+		case err != nil:
 			return nil, nil, err
+		case text:
+			files = append(files, f)
+		default:
+			other = append(other, u.path)
 		}
-		files = append(files, f)
 	}
 	return files, other, nil
 }
@@ -99,8 +137,8 @@ func WordMerge(ctx context.Context, dir string) (files []MergedFile, other []str
 // CombineWords writes the word merge of every conflicted text file, and gives
 // every other conflicted file the collaborator's version. Run it while saves
 // wait, after a merge stopped on conflicts.
-func CombineWords(ctx context.Context, dir string) error {
-	files, other, err := WordMerge(ctx, dir)
+func CombineWords(ctx context.Context, dir string, labels Labels) error {
+	files, other, err := WordMerge(ctx, dir, labels)
 	if err != nil {
 		return err
 	}
@@ -181,9 +219,159 @@ func UpdateFiles(ctx context.Context, dir, from, to string) error {
 	return err
 }
 
+// PreviewFile is a file that a merge would change.
+type PreviewFile struct {
+	Path      string `json:"path"`
+	Combined  int    `json:"combined"`  // passages whose edits all combine
+	Conflicts int    `json:"conflicts"` // passages that need a choice
+	Diff      string `json:"diff"`      // from the target's version to the merged one
+}
+
+// PreviewMerge works out what merging the commit source into the commit target
+// would change, as Merge… does it: Git's merge, and then the word merge of each
+// conflicted text file with its blocks labelled with labels. Only Git's
+// objects are read and written, through a scratch index, so no file, branch,
+// or index changes. The files come in path order.
+func PreviewMerge(ctx context.Context, dir, target, source string, labels Labels) ([]PreviewFile, error) {
+	out, err := git(ctx, dir, "merge-tree", "--write-tree", "-z", target, source)
+	if e := (*Error)(nil); errors.As(err, &e) && e.Code == 1 { // it merged, with conflicts
+		out, err = e.Stdout, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	// The merged tree, each conflicted path's stages, an empty record, and
+	// then Git's messages.
+	records := strings.Split(out, "\x00")
+	tree, records := records[0], records[1:]
+	if end := slices.Index(records, ""); end >= 0 {
+		records = records[:end]
+	}
+	scratch, err := os.MkdirTemp("", "revisions-preview-")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(scratch)
+	index := []string{"GIT_INDEX_FILE=" + filepath.Join(scratch, "index")}
+	if _, err := run(ctx, dir, Auth{}, index, "read-tree", tree); err != nil {
+		return nil, err
+	}
+	counted := map[string]PreviewFile{}
+	for _, u := range unmergedPaths(records) {
+		if !u.bothSides() {
+			continue // Git's handling, which its tree holds
+		}
+		f, text, err := u.wordMerge(ctx, dir, labels)
+		if err != nil {
+			return nil, err
+		}
+		blob := u.blobs[2] // a file that is not text keeps the target's version
+		if text {
+			c := PreviewFile{Path: u.path}
+			for _, p := range f.Passages {
+				if p.Yours == p.GitHub {
+					c.Combined++
+				} else {
+					c.Conflicts++
+				}
+			}
+			counted[u.path] = c
+			merged := filepath.Join(scratch, "merged")
+			if err := os.WriteFile(merged, []byte(f.Text()), 0o600); err != nil {
+				return nil, err
+			}
+			if blob, err = git(ctx, dir, "hash-object", "-w", "--no-filters", "--", merged); err != nil {
+				return nil, err
+			}
+		}
+		if _, err := run(ctx, dir, Auth{}, index, "update-index", "--add", "--cacheinfo", u.mode+","+strings.TrimSpace(blob)+","+u.path); err != nil {
+			return nil, err
+		}
+	}
+	if tree, err = run(ctx, dir, Auth{}, index, "write-tree"); err != nil {
+		return nil, err
+	}
+	tree = strings.TrimSpace(tree)
+	names, err := git(ctx, dir, "diff", "--name-only", "-z", "--no-renames", target, tree)
+	if err != nil {
+		return nil, err
+	}
+	files := []PreviewFile{}
+	for path := range strings.SplitSeq(names, "\x00") {
+		if path == "" {
+			continue
+		}
+		f, ok := counted[path]
+		if !ok {
+			f = PreviewFile{Path: path}
+		}
+		if f.Diff, err = git(ctx, dir, "--literal-pathspecs", "diff", "--no-color", "--no-ext-diff", "--no-renames", target, tree, "--", path); err != nil {
+			return nil, err
+		}
+		files = append(files, f)
+	}
+	return files, nil
+}
+
+// MergeNote is what Revisions keeps about a merge that Merge… started, since
+// Git keeps no branch names for a merge in progress.
+type MergeNote struct {
+	From    string `json:"from"`    // the branch it takes in
+	Into    string `json:"into"`    // the current branch
+	Message string `json:"message"` // the description given to Merge…
+	// HEAD and MERGE_HEAD when it stopped, so that the note of an earlier
+	// merge is ignored.
+	Head      string `json:"head"`
+	MergeHead string `json:"mergeHead"`
+}
+
+// notePath is where the note of a merge is kept, in the Git directory.
+func notePath(ctx context.Context, dir string) (string, error) {
+	out, err := git(ctx, dir, "rev-parse", "--git-path", "revisions-merge.json")
+	path := strings.TrimSpace(out)
+	if err == nil && !filepath.IsAbs(path) {
+		path = filepath.Join(dir, path)
+	}
+	return path, err
+}
+
+// NoteMerge keeps note for the merge in progress.
+func NoteMerge(ctx context.Context, dir string, note MergeNote) error {
+	note.Head, _, _ = Resolve(ctx, dir, "HEAD")
+	note.MergeHead, _, _ = Resolve(ctx, dir, "MERGE_HEAD")
+	path, err := notePath(ctx, dir)
+	if err != nil {
+		return err
+	}
+	data, _ := json.Marshal(note)
+	return os.WriteFile(path, data, 0o644)
+}
+
+// MergeNoted returns the note of the merge in progress, and false when the
+// merge is not one that Merge… started.
+//
+// ponytail: the note outlives its merge, which a later merge with the same
+// HEAD and MERGE_HEAD would take for its own; Merge removes it, so only a
+// merge started outside Revisions can. Remove it on commit and abort too if
+// that ever happens.
+func MergeNoted(ctx context.Context, dir string) (MergeNote, bool) {
+	var note MergeNote
+	path, err := notePath(ctx, dir)
+	if err != nil {
+		return note, false
+	}
+	data, err := os.ReadFile(path)
+	if err != nil || json.Unmarshal(data, &note) != nil {
+		return note, false
+	}
+	head, _, _ := Resolve(ctx, dir, "HEAD")
+	merging, inMerge, _ := Resolve(ctx, dir, "MERGE_HEAD")
+	return note, inMerge && note.Head == head && note.MergeHead == merging
+}
+
 // mergeFile merges by lines, as Git groups a conflict's lines, and then merges
 // each conflict's lines again by words.
-func mergeFile(ctx context.Context, path, base, ours, theirs string) (MergedFile, error) {
+func mergeFile(ctx context.Context, path, base, ours, theirs string, labels Labels) (MergedFile, error) {
 	// A space before every line keeps text from reading as a marker line.
 	out, err := mergeTexts(ctx, "--diff3", indent(ours), indent(base), indent(theirs))
 	if err != nil {
@@ -228,7 +416,7 @@ func mergeFile(ctx context.Context, path, base, ours, theirs string) (MergedFile
 		}
 		p.Merged = p.Yours
 		if p.Yours != p.GitHub {
-			p.Merged = conflictBlock(p.Yours, p.GitHub)
+			p.Merged = conflictBlock(p.Yours, p.GitHub, labels)
 		}
 	}
 	return f, nil
@@ -269,7 +457,7 @@ func mergeWords(ctx context.Context, side, base, ours, theirs string) (string, e
 
 // conflictBlock is Git's conflict block for a passage both sides changed in
 // the same words, with every marker on a line of its own.
-func conflictBlock(yours, github string) string {
+func conflictBlock(yours, github string, labels Labels) string {
 	eol := "\n"
 	if strings.Contains(yours+github, "\r\n") {
 		eol = "\r\n"
@@ -280,7 +468,7 @@ func conflictBlock(yours, github string) string {
 		}
 		return s
 	}
-	return "<<<<<<< Yours" + eol + lines(yours) + "=======" + eol + lines(github) + ">>>>>>> GitHub's" + eol
+	return "<<<<<<< " + labels.Ours + eol + lines(yours) + "=======" + eol + lines(github) + ">>>>>>> " + labels.Theirs + eol
 }
 
 // indent puts a space before every line of s.

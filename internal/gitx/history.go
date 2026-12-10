@@ -161,11 +161,20 @@ func Discard(ctx context.Context, dir string) error {
 	return err
 }
 
-// Merge merges ref into the current branch. Stopping on a conflict is not an
-// error: GetStatus then reports Merging and Conflicts. fallback is the
-// identity for a merge commit when Git has none configured.
-func Merge(ctx context.Context, dir, ref string, fallback Identity) error {
-	_, err := run(ctx, dir, Auth{}, identityEnv(ctx, dir, fallback), "merge", "--quiet", "--no-edit", "--end-of-options", ref)
+// Merge merges ref into the current branch, describing a merge commit with
+// message, or Git's own description when it is "". Stopping on a conflict is
+// not an error: GetStatus then reports Merging and Conflicts. fallback is the
+// identity for a merge commit when Git has none configured. It drops the note
+// of an earlier merge.
+func Merge(ctx context.Context, dir, ref, message string, fallback Identity) error {
+	if path, err := notePath(ctx, dir); err == nil {
+		os.Remove(path)
+	}
+	args := []string{"merge", "--quiet", "--no-edit"}
+	if message != "" {
+		args = append(args, "-m", message)
+	}
+	_, err := run(ctx, dir, Auth{}, identityEnv(ctx, dir, fallback), append(args, "--end-of-options", ref)...)
 	if err != nil {
 		if _, merging, _ := Resolve(ctx, dir, "MERGE_HEAD"); merging {
 			return nil

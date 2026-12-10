@@ -164,11 +164,77 @@ export interface MergeInfo {
 	suggestedBranch: string;
 	/** Each conflicted text file, merged again by words from Git's stages. */
 	files: MergedFile[];
+	/** For a merge Merge… started: the branch it takes in, the current
+	 * branch, which name the sides, and its description. Null after Get latest. */
+	branchMerge: { from: string; into: string; message: string } | null;
 }
 
 /** Error: 409 `not_merging`. */
 export function gitMerge(id: RepoId): Promise<MergeInfo> {
 	return json("GET", `${R(id)}/git/merge`);
+}
+
+/** Merge… takes another branch `into` the current one, or the current one
+ * `from` here into another. */
+export type MergeDirection = "into" | "from";
+
+/** What Merge… would do, worked out without changing anything. */
+export interface MergePreview {
+	/** The branch merged in. */
+	source: string;
+	/** The branch that takes it in. */
+	target: string;
+	sourceHead: string;
+	targetHead: string;
+	outcome: "nothing" | "forward" | "merge";
+	/** The source's commits that the target lacks. */
+	commits: number;
+	/** Commits that the target's GitHub branch has and the target lacks. */
+	behind: number;
+	/** Each file the merge would change on the target. */
+	files: {
+		path: string;
+		/** Passages whose edits all combine. */
+		combined: number;
+		/** Passages that need a choice. */
+		conflicts: number;
+		/** From the target's version to the merged one. */
+		diff: string;
+	}[];
+	/** Names both branches' commits; the merge is refused if either moved. */
+	fingerprint: string;
+}
+
+/** Errors: 400 `bad_request`, `bad_branch`, 404 `not_found`, 409 `detached`. */
+export function gitMergePreview(
+	id: RepoId,
+	branch: string,
+	direction: MergeDirection,
+): Promise<MergePreview> {
+	const q = new URLSearchParams({ branch, direction });
+	return json("GET", `${R(id)}/git/merge/preview?${q}`);
+}
+
+/**
+ * Merges between branches as previewed, sending nothing. A merge into another
+ * branch switches to it first. A conflict leaves the merge unfinished for
+ * Combine changes. Errors: those of the preview, 409 `merging`, `dirty` with
+ * `files`, `changed` when a branch moved after the preview,
+ * `nothing_to_merge`, `no_identity`.
+ */
+export function gitMergeBranch(
+	id: RepoId,
+	branch: string,
+	direction: MergeDirection,
+	message: string,
+	fingerprint: string,
+): Promise<GitStatus> {
+	return op("POST", `${R(id)}/git/merge`, {
+		branch,
+		direction,
+		message,
+		fingerprint,
+	});
 }
 
 /** A step of Save mine on a new branch, as an error's `done` names it. */

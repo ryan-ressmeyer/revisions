@@ -98,6 +98,8 @@ func (s *Server) registerGit(mux *http.ServeMux) {
 	mux.HandleFunc("POST "+R+"/git/pull", change(remote(s.gitPull)))
 	mux.HandleFunc("POST "+R+"/git/merge/abort", change(s.gitMergeAbort))
 	mux.HandleFunc("GET "+R+"/git/merge", read(s.gitMergeInfo))
+	mux.HandleFunc("GET "+R+"/git/merge/preview", read(s.gitMergePreview))
+	mux.HandleFunc("POST "+R+"/git/merge", change(s.gitMergeBranch))
 	mux.HandleFunc("POST "+R+"/git/merge/use-github", change(remote(s.gitUseGitHub)))
 	mux.HandleFunc("POST "+R+"/git/push", change(remote(s.gitPush)))
 	mux.HandleFunc("GET "+R+"/git/force-push/preview", change(remote(s.gitForcePreview))) // it fetches
@@ -157,6 +159,23 @@ func (s *Server) commitIdentity(ctx context.Context) gitx.Identity {
 		name = user.Login
 	}
 	return gitx.Identity{Name: name, Email: s.auth.host.CommitEmail(user)}
+}
+
+// identity is the fallback for who commits, as commitIdentity gives it. It may
+// ask GitHub, so call it before saves wait. A local-only project has no GitHub
+// account to stand in for Git's own identity, so there it answers 409
+// no_identity when Git has none.
+func (s *Server) identity(w http.ResponseWriter, r *http.Request, id workspace.RepoID, dir string) (gitx.Identity, bool) {
+	if !id.Local() {
+		return s.commitIdentity(r.Context()), true
+	}
+	name, _ := gitx.Run(r.Context(), dir, "config", "--get", "user.name")
+	email, _ := gitx.Run(r.Context(), dir, "config", "--get", "user.email")
+	if strings.TrimSpace(name) == "" || strings.TrimSpace(email) == "" {
+		writeError(w, http.StatusConflict, "no_identity", `Git doesn't know who you are, so nothing was committed. In a terminal, run git config --global user.name "Your Name" and git config --global user.email you@example.com, then commit again.`)
+		return gitx.Identity{}, false
+	}
+	return gitx.Identity{}, true
 }
 
 // holdSaves runs step while saves wait. step is a Git operation's check for
@@ -369,19 +388,8 @@ func (s *Server) gitCommit(w http.ResponseWriter, r *http.Request, id workspace.
 		badRequest(w, "Describe the change in a commit message.")
 		return
 	}
-	var who gitx.Identity
-	if id.Local() {
-		// No GitHub account stands in for Git's own identity here.
-		name, _ := gitx.Run(r.Context(), dir, "config", "--get", "user.name")
-		email, _ := gitx.Run(r.Context(), dir, "config", "--get", "user.email")
-		if strings.TrimSpace(name) == "" || strings.TrimSpace(email) == "" {
-			writeError(w, http.StatusConflict, "no_identity", `Git doesn't know who you are, so nothing was committed. In a terminal, run git config --global user.name "Your Name" and git config --global user.email you@example.com, then commit again.`)
-			return
-		}
-	} else {
-		who = s.commitIdentity(r.Context()) // may ask GitHub, so before saves wait
-	}
-	if s.holdSaves(func() bool {
+	who, ok := s.identity(w, r, id, dir)
+	if ok && s.holdSaves(func() bool {
 		st, ok := onBranch(w, r, dir)
 		switch {
 		case !ok:
@@ -448,11 +456,11 @@ func (s *Server) gitPull(w http.ResponseWriter, r *http.Request, id workspace.Re
 			dirty(w, st, "You have changes that are not committed. Commit or discard them, then get the latest again.")
 			return false
 		}
-		err := gitx.Merge(ctx, dir, "@{upstream}", who)
+		err := gitx.Merge(ctx, dir, "@{upstream}", "", who)
 		if err == nil {
 			// Where Git stopped on a conflict, edits to different words
 			// combine; the merge still waits for the commit.
-			err = gitx.CombineWords(ctx, dir)
+			err = gitx.CombineWords(ctx, dir, gitx.GetLatest)
 		}
 		if err != nil {
 			gitFailed(w, err)
@@ -520,19 +528,28 @@ func (s *Server) gitMergeInfo(w http.ResponseWriter, r *http.Request, id workspa
 			authors = append(authors, name)
 		}
 	}
-	// The word merge again, from the stages, which stay until the commit.
-	files, _, err := gitx.WordMerge(ctx, dir)
+	// The word merge again, from the stages, which stay until the commit, with
+	// the sides named as they were.
+	labels, branchMerge := gitx.GetLatest, map[string]string(nil)
+	if note, ok := gitx.MergeNoted(ctx, dir); ok {
+		labels = gitx.Labels{Ours: note.Into, Theirs: note.From}
+		branchMerge = map[string]string{"from": note.From, "into": note.Into, "message": note.Message}
+	}
+	files, _, err := gitx.WordMerge(ctx, dir, labels)
 	if err != nil {
 		gitFailed(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"authors": authors, "suggestedBranch": setAsideName(ctx, dir), "files": files})
+	writeJSON(w, http.StatusOK, map[string]any{"authors": authors, "suggestedBranch": setAsideName(ctx, dir), "files": files, "branchMerge": branchMerge})
 }
 
 // fromGetLatest returns the commit of the current branch's GitHub branch while
 // the merge in progress is one Get latest started: of that branch, as of the
-// last fetch or an earlier one.
+// last fetch or an earlier one, and not one Merge… started.
 func fromGetLatest(ctx context.Context, dir string) (string, bool) {
+	if _, fromMerge := gitx.MergeNoted(ctx, dir); fromMerge {
+		return "", false
+	}
 	merging, inMerge, _ := gitx.Resolve(ctx, dir, "MERGE_HEAD")
 	upstream, tracked, _ := gitx.Resolve(ctx, dir, "@{upstream}")
 	if !inMerge || !tracked {
@@ -613,6 +630,184 @@ func (s *Server) gitUseGitHub(w http.ResponseWriter, r *http.Request, id workspa
 		return
 	}
 	s.writeStatus(steps, r, id, dir)
+}
+
+// mergeSides are the branches of a merge between branches, as they are now.
+type mergeSides struct {
+	source, target         string
+	sourceHead, targetHead string
+	targetHere             bool // the target is a branch on this computer, not only on GitHub
+}
+
+func (m mergeSides) fingerprint() string {
+	summary, _ := json.Marshal([]string{m.targetHead, m.sourceHead})
+	return workspace.Hash(summary)
+}
+
+// sidesOf names the merge of branch into the current branch (direction
+// "into") or of the current branch into branch ("from"), or answers with why
+// it cannot. branch is the local branch of that name, else origin's.
+func sidesOf(w http.ResponseWriter, r *http.Request, dir string, st gitx.Status, branch, direction string) (mergeSides, bool) {
+	ctx := r.Context()
+	switch {
+	case direction != "into" && direction != "from":
+		badRequest(w, `The direction is "into" or "from".`)
+		return mergeSides{}, false
+	case gitx.CheckBranchName(ctx, dir, branch) != nil:
+		writeError(w, http.StatusBadRequest, "bad_branch", "That is not a valid branch name.")
+		return mergeSides{}, false
+	case branch == st.Branch:
+		badRequest(w, "Pick a branch other than the one you are on.")
+		return mergeSides{}, false
+	}
+	head, here, err := gitx.Resolve(ctx, dir, "refs/heads/"+branch)
+	found := here
+	if err == nil && !here {
+		head, found, err = gitx.Resolve(ctx, dir, "refs/remotes/origin/"+branch)
+	}
+	switch {
+	case err != nil:
+		gitFailed(w, err)
+		return mergeSides{}, false
+	case !found:
+		writeError(w, http.StatusNotFound, "not_found", "There is no branch with that name.")
+		return mergeSides{}, false
+	case direction == "from":
+		return mergeSides{source: st.Branch, target: branch, sourceHead: st.Head, targetHead: head, targetHere: here}, true
+	}
+	return mergeSides{source: branch, target: st.Branch, sourceHead: head, targetHead: st.Head, targetHere: true}, true
+}
+
+type mergePreview struct {
+	Source     string `json:"source"`
+	Target     string `json:"target"`
+	SourceHead string `json:"sourceHead"`
+	TargetHead string `json:"targetHead"`
+	Outcome    string `json:"outcome"` // nothing, forward, or merge
+	Commits    int    `json:"commits"` // on the source and not on the target
+	// Commits that the target's GitHub branch has and the target lacks.
+	Behind      int                `json:"behind"`
+	Files       []gitx.PreviewFile `json:"files"`
+	Fingerprint string             `json:"fingerprint"` // what POST R/git/merge must name
+}
+
+// gitMergePreview answers GET R/git/merge/preview: what Merge… would do, from
+// Git's objects alone.
+func (s *Server) gitMergePreview(w http.ResponseWriter, r *http.Request, id workspace.RepoID, dir string) {
+	st, ok := onBranch(w, r, dir)
+	if !ok {
+		return
+	}
+	m, ok := sidesOf(w, r, dir, st, r.URL.Query().Get("branch"), r.URL.Query().Get("direction"))
+	if !ok {
+		return
+	}
+	ctx := r.Context()
+	p := mergePreview{Source: m.source, Target: m.target, SourceHead: m.sourceHead, TargetHead: m.targetHead,
+		Outcome: "nothing", Files: []gitx.PreviewFile{}, Fingerprint: m.fingerprint()}
+	count := func(revs ...string) (int, error) {
+		out, err := gitx.Run(ctx, dir, append([]string{"rev-list", "--count"}, revs...)...)
+		n, _ := strconv.Atoi(strings.TrimSpace(out))
+		return n, err
+	}
+	var err error
+	if p.Commits, err = count(m.sourceHead, "--not", m.targetHead); err != nil {
+		gitFailed(w, err)
+		return
+	}
+	// As of the last fetch. A target only on GitHub becomes a branch at
+	// GitHub's commit, which lacks none.
+	if upstream, _ := gitx.Run(ctx, dir, "for-each-ref", "--format=%(upstream)", "refs/heads/"+m.target); m.targetHere && strings.TrimSpace(upstream) != "" {
+		p.Behind, _ = count(strings.TrimSpace(upstream), "--not", m.targetHead)
+	}
+	if p.Commits > 0 {
+		forward, err := gitx.IsAncestor(ctx, dir, m.targetHead, m.sourceHead)
+		if err == nil {
+			p.Outcome = map[bool]string{true: "forward", false: "merge"}[forward]
+			p.Files, err = gitx.PreviewMerge(ctx, dir, m.targetHead, m.sourceHead, gitx.Labels{Ours: m.target, Theirs: m.source})
+		}
+		if err != nil {
+			gitFailed(w, err)
+			return
+		}
+	}
+	writeJSON(w, http.StatusOK, p)
+}
+
+// gitMergeBranch answers POST R/git/merge: Merge…. It sends nothing.
+func (s *Server) gitMergeBranch(w http.ResponseWriter, r *http.Request, id workspace.RepoID, dir string) {
+	var body struct {
+		Branch      string `json:"branch"`
+		Direction   string `json:"direction"`
+		Message     string `json:"message"`
+		Fingerprint string `json:"fingerprint"`
+	}
+	if !readJSON(w, r, &body) {
+		return
+	}
+	if strings.TrimSpace(body.Message) == "" || body.Fingerprint == "" {
+		badRequest(w, "A merge must describe itself and name the preview it confirms.")
+		return
+	}
+	who, ok := s.identity(w, r, id, dir)
+	ctx := r.Context()
+	if ok && s.holdSaves(func() bool {
+		st, ok := onBranch(w, r, dir)
+		switch {
+		case !ok:
+			return false
+		case st.Merging:
+			writeError(w, http.StatusConflict, "merging", "A merge is not finished. Commit it or undo it first.")
+			return false
+		case st.Dirty():
+			dirty(w, st, "You have changes that are not committed. Commit or discard them, then merge.")
+			return false
+		}
+		m, ok := sidesOf(w, r, dir, st, body.Branch, body.Direction)
+		if !ok {
+			return false
+		}
+		if m.fingerprint() != body.Fingerprint {
+			writeError(w, http.StatusConflict, "changed", "A branch changed after the preview, so nothing was merged. Review the preview again.")
+			return false
+		}
+		if done, err := gitx.IsAncestor(ctx, dir, m.sourceHead, m.targetHead); err != nil || done {
+			if err != nil {
+				gitFailed(w, err)
+			} else {
+				writeError(w, http.StatusConflict, "nothing_to_merge", m.target+" already has everything on "+m.source+". Nothing was merged.")
+			}
+			return false
+		}
+		var err error
+		switch {
+		case m.target == st.Branch:
+		case m.targetHere:
+			err = gitx.Switch(ctx, dir, m.target)
+		default:
+			err = gitx.CreateBranch(ctx, dir, m.target, "refs/remotes/origin/"+m.target, true)
+		}
+		if err == nil {
+			if forward, _ := gitx.IsAncestor(ctx, dir, m.targetHead, m.sourceHead); forward {
+				err = gitx.FastForward(ctx, dir, m.sourceHead)
+			} else if err = gitx.Merge(ctx, dir, m.sourceHead, body.Message, who); err == nil {
+				// Stopped on a conflict: as after Get latest, with the sides
+				// named by their branches.
+				if _, merging, _ := gitx.Resolve(ctx, dir, "MERGE_HEAD"); merging {
+					err = gitx.NoteMerge(ctx, dir, gitx.MergeNote{From: m.source, Into: m.target, Message: body.Message})
+				}
+				if err == nil {
+					err = gitx.CombineWords(ctx, dir, gitx.Labels{Ours: m.target, Theirs: m.source})
+				}
+			}
+		}
+		if err != nil {
+			gitFailed(w, err)
+		}
+		return err == nil
+	}) {
+		s.writeStatus(w, r, id, dir)
+	}
 }
 
 // push is the shared tail of push and force-push: it checks the account's

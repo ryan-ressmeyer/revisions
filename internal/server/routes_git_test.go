@@ -1658,3 +1658,320 @@ func TestFinishedBranches(t *testing.T) {
 		t.Errorf("defaultBranch without origin/HEAD: %q", *st.DefaultBranch)
 	}
 }
+
+type mergePreviewBody struct {
+	Source, Target         string
+	SourceHead, TargetHead string
+	Outcome                string
+	Commits, Behind        int
+	Fingerprint            string
+	Files                  []struct {
+		Path                string
+		Combined, Conflicts int
+		Diff                string
+	}
+}
+
+type branchMergeBody struct {
+	mergeBody
+	BranchMerge *struct{ From, Into, Message string } `json:"branchMerge"`
+}
+
+func (h *hosted) previewMerge(t *testing.T, r, branch, direction string) *httptest.ResponseRecorder {
+	t.Helper()
+	q := url.Values{"branch": {branch}, "direction": {direction}}
+	return h.call(t, "GET", r+"/git/merge/preview?"+q.Encode(), nil)
+}
+
+// mergePreview previews merging branch in direction on owner/name.
+func (h *hosted) mergePreview(t *testing.T, branch, direction string) mergePreviewBody {
+	t.Helper()
+	return ok[mergePreviewBody](t, h.previewMerge(t, testRepo, branch, direction))
+}
+
+func (h *hosted) mergeBranch(t *testing.T, r string, p mergePreviewBody, branch, direction, message string) *httptest.ResponseRecorder {
+	t.Helper()
+	return h.call(t, "POST", r+"/git/merge", map[string]string{"branch": branch, "direction": direction, "message": message, "fingerprint": p.Fingerprint})
+}
+
+// commitIn writes path in dir and commits it on the current branch, and
+// returns the commit.
+func commitIn(t *testing.T, dir, path, text string) string {
+	t.Helper()
+	write(t, dir, path, text)
+	gitIn(t, dir, "add", "-A")
+	gitIn(t, dir, "commit", "--quiet", "-m", "Edit "+path)
+	return gitIn(t, dir, "rev-parse", "HEAD")
+}
+
+// sideBranch creates branch name at HEAD with path set to text, committed,
+// switches back, and returns the branch's commit.
+func sideBranch(t *testing.T, dir, name, path, text string) string {
+	t.Helper()
+	gitIn(t, dir, "switch", "--quiet", "-c", name)
+	sha := commitIn(t, dir, path, text)
+	gitIn(t, dir, "switch", "--quiet", "-")
+	return sha
+}
+
+// copyState is everything a merge preview must leave as it is: the files, the
+// index, the refs, HEAD, and whether a merge is in progress.
+func copyState(t *testing.T, dir string) string {
+	t.Helper()
+	files, _ := json.Marshal(tree(t, dir))
+	head, _ := exec.Command("git", "-C", dir, "symbolic-ref", "--quiet", "HEAD").Output()
+	return strings.Join([]string{string(files), gitIn(t, dir, "ls-files", "--stage"), refsOf(t, dir),
+		string(head), fmt.Sprint(hasRef(dir, "MERGE_HEAD"))}, "\n")
+}
+
+// Scenario: Merge a branch into this one.
+func TestMergeABranchIntoThisOne(t *testing.T) {
+	h := newOpened(t)
+	notes := sideBranch(t, h.clone, "notes", "notes.tex", "my notes\n")
+	main := commitIn(t, h.clone, "main.tex", "edited on main\n")
+	sent, before := refsOf(t, h.bare), copyState(t, h.clone)
+
+	p := h.mergePreview(t, "notes", "into")
+	if p.Source != "notes" || p.Target != "main" || p.SourceHead != notes || p.TargetHead != main || p.Outcome != "merge" || p.Commits != 1 || p.Behind != 0 || p.Fingerprint == "" {
+		t.Fatalf("preview: %+v", p)
+	}
+	if len(p.Files) != 1 || p.Files[0].Path != "notes.tex" || p.Files[0].Combined != 0 || p.Files[0].Conflicts != 0 || !strings.Contains(p.Files[0].Diff, "+my notes") {
+		t.Fatalf("preview files: %+v", p.Files)
+	}
+	if copyState(t, h.clone) != before {
+		t.Fatal("the preview changed the copy")
+	}
+
+	st := ok[statusBody](t, h.mergeBranch(t, testRepo, p, "notes", "into", "Merge notes into main"))
+	if st.Merging || *st.Branch != "main" || len(st.Files) != 0 {
+		t.Fatalf("after the merge: %+v", st)
+	}
+	if got := gitIn(t, h.clone, "log", "-1", "--format=%P %s"); got != main+" "+notes+" Merge notes into main" {
+		t.Fatalf("merge commit: %q", got)
+	}
+	if refsOf(t, h.bare) != sent {
+		t.Fatal("the merge sent something to GitHub")
+	}
+}
+
+// Scenarios: Merge this branch into another, Edit the merge description.
+func TestMergeThisBranchIntoAnother(t *testing.T) {
+	h := newOpened(t)
+	notes := sideBranch(t, h.clone, "notes", "notes.tex", "my notes\n")
+	main := commitIn(t, h.clone, "main.tex", "edited on main\n")
+	gitIn(t, h.clone, "switch", "--quiet", "notes")
+
+	p := h.mergePreview(t, "main", "from")
+	if p.Source != "notes" || p.Target != "main" || p.Outcome != "merge" || len(p.Files) != 1 || p.Files[0].Path != "notes.tex" {
+		t.Fatalf("preview: %+v", p)
+	}
+	st := ok[statusBody](t, h.mergeBranch(t, testRepo, p, "main", "from", "Bring my notes into main"))
+	if st.Merging || *st.Branch != "main" || len(st.Files) != 0 {
+		t.Fatalf("after the merge: %+v", st)
+	}
+	if got := gitIn(t, h.clone, "log", "-1", "--format=%P %s"); got != main+" "+notes+" Bring my notes into main" {
+		t.Fatalf("merge commit: %q", got)
+	}
+	if got := gitIn(t, h.clone, "rev-parse", "notes"); got != notes {
+		t.Fatalf("notes moved to %s", got)
+	}
+}
+
+// Scenarios: Preview a conflict, Merge with a conflict, Target behind GitHub.
+// The other branch is GitHub's main as of the last fetch, which Get latest
+// would merge too; the merge is still one that Merge… started.
+func TestPreviewAndMergeAConflict(t *testing.T) {
+	h := newOpened(t)
+	author := h.authorClone(t)
+	authorCommit(t, author, "para.tex", "One two three four five six seven.\nkept\nThe eyes are never still during fixation.\n")
+	ok[statusBody](t, h.call(t, "POST", testRepo+"/git/pull", nil))
+	authorCommit(t, author, "para.tex", "One deux three four five six seven.\nkept\nThe eyes are never still during steady fixation.\n")
+	ok[statusBody](t, h.call(t, "POST", testRepo+"/git/fetch", nil))
+	gitIn(t, h.clone, "branch", "notes", "origin/main")
+	commitIn(t, h.clone, "para.tex", "One TWO three four five six seven.\nkept\nThe eyes are seldom still during fixation.\n")
+	before := copyState(t, h.clone)
+
+	p := h.mergePreview(t, "notes", "into")
+	if p.Outcome != "merge" || p.Behind != 1 || len(p.Files) != 1 || p.Files[0].Path != "para.tex" || p.Files[0].Combined != 1 || p.Files[0].Conflicts != 1 {
+		t.Fatalf("preview: %+v", p)
+	}
+	for _, line := range []string{"+<<<<<<< main\n", "+One deux three four five six seven.\n", "+>>>>>>> notes\n", "+The eyes are seldom still during steady fixation.\n"} {
+		if !strings.Contains(p.Files[0].Diff, line) {
+			t.Errorf("the diff lacks %q:\n%s", line, p.Files[0].Diff)
+		}
+	}
+	if copyState(t, h.clone) != before {
+		t.Fatal("the preview changed the copy")
+	}
+
+	st := ok[statusBody](t, h.mergeBranch(t, testRepo, p, "notes", "into", "Merge notes into main"))
+	if !st.Merging || !slices.Equal(*st.Conflicts, []string{"para.tex"}) {
+		t.Fatalf("after the merge: %+v", st)
+	}
+	block := "<<<<<<< main\nOne TWO three four five six seven.\n=======\nOne deux three four five six seven.\n>>>>>>> notes\n"
+	if got := tree(t, h.clone)["para.tex"]; got != block+"kept\nThe eyes are seldom still during steady fixation.\n" {
+		t.Fatalf("para.tex = %q", got)
+	}
+	m := ok[branchMergeBody](t, h.call(t, "GET", testRepo+"/git/merge", nil))
+	if m.BranchMerge == nil || m.BranchMerge.From != "notes" || m.BranchMerge.Into != "main" || m.BranchMerge.Message != "Merge notes into main" {
+		t.Fatalf("branchMerge: %+v", m.BranchMerge)
+	}
+	if len(m.Files) != 1 || len(m.Files[0].Passages) != 2 || m.Files[0].Passages[0].Merged != block {
+		t.Fatalf("passages: %+v", m.Files)
+	}
+	// Save mine on a new branch is for Get latest only.
+	wantError(t, h.useGitHub(t, "aside"), 409, "not_merging")
+
+	// A merge Get latest started has no branches.
+	ok[statusBody](t, h.call(t, "POST", testRepo+"/git/merge/abort", nil))
+	ok[statusBody](t, h.call(t, "POST", testRepo+"/git/pull", nil))
+	if m := ok[branchMergeBody](t, h.call(t, "GET", testRepo+"/git/merge", nil)); m.BranchMerge != nil || !strings.HasPrefix(m.Files[0].Passages[0].Merged, "<<<<<<< Yours\n") {
+		t.Fatalf("Get latest's merge: %+v", m)
+	}
+}
+
+// Scenario: Undo a merge into another branch.
+func TestUndoAMergeIntoAnotherBranch(t *testing.T) {
+	h := newOpened(t)
+	sideBranch(t, h.clone, "notes", "main.tex", "the notes' line\n")
+	main := commitIn(t, h.clone, "main.tex", "main's line\n")
+	gitIn(t, h.clone, "switch", "--quiet", "notes")
+
+	p := h.mergePreview(t, "main", "from")
+	if st := ok[statusBody](t, h.mergeBranch(t, testRepo, p, "main", "from", "Merge notes into main")); !st.Merging || *st.Branch != "main" {
+		t.Fatalf("after the merge: %+v", st)
+	}
+	if got := tree(t, h.clone)["main.tex"]; got != "<<<<<<< main\nmain's line\n=======\nthe notes' line\n>>>>>>> notes\n" {
+		t.Fatalf("main.tex = %q", got)
+	}
+	st := ok[statusBody](t, h.call(t, "POST", testRepo+"/git/merge/abort", nil))
+	if st.Merging || *st.Branch != "main" || st.Head != main || len(st.Files) != 0 {
+		t.Fatalf("after undoing: %+v", st)
+	}
+}
+
+// Scenarios: Nothing to merge, Move forward only.
+func TestNothingToMergeAndMoveForwardOnly(t *testing.T) {
+	h := newOpened(t)
+	gitIn(t, h.clone, "branch", "notes")
+	p := h.mergePreview(t, "notes", "into")
+	if p.Outcome != "nothing" || p.Commits != 0 || len(p.Files) != 0 {
+		t.Fatalf("preview: %+v", p)
+	}
+	wantError(t, h.mergeBranch(t, testRepo, p, "notes", "into", "Merge notes into main"), 409, "nothing_to_merge")
+
+	gitIn(t, h.clone, "switch", "--quiet", "notes")
+	commitIn(t, h.clone, "notes.tex", "one\n")
+	notes := commitIn(t, h.clone, "main.tex", "two\n")
+	gitIn(t, h.clone, "switch", "--quiet", "main")
+	p = h.mergePreview(t, "notes", "into")
+	if p.Outcome != "forward" || p.Commits != 2 || len(p.Files) != 2 {
+		t.Fatalf("preview: %+v", p)
+	}
+	st := ok[statusBody](t, h.mergeBranch(t, testRepo, p, "notes", "into", "Merge notes into main"))
+	if st.Head != notes || *st.Branch != "main" || st.Merging {
+		t.Fatalf("after moving forward: %+v", st)
+	}
+}
+
+// Scenario: Merge into a branch only on GitHub.
+func TestMergeIntoABranchOnlyOnGitHub(t *testing.T) {
+	h := newOpened(t)
+	author := h.authorClone(t)
+	gitIn(t, author, "switch", "--quiet", "-c", "draft")
+	draft := authorCommit(t, author, "main.tex", "the draft\n")
+	ok[statusBody](t, h.call(t, "POST", testRepo+"/git/fetch", nil))
+	gitIn(t, h.clone, "switch", "--quiet", "-c", "notes")
+	notes := commitIn(t, h.clone, "notes.tex", "my notes\n")
+	sent := refsOf(t, h.bare)
+
+	p := h.mergePreview(t, "draft", "from")
+	if p.Source != "notes" || p.Target != "draft" || p.TargetHead != draft || p.Outcome != "merge" || p.Behind != 0 {
+		t.Fatalf("preview: %+v", p)
+	}
+	st := ok[statusBody](t, h.mergeBranch(t, testRepo, p, "draft", "from", "Merge notes into draft"))
+	if *st.Branch != "draft" || st.Upstream == nil || *st.Upstream != "origin/draft" || st.Merging {
+		t.Fatalf("after the merge: %+v", st)
+	}
+	if got := gitIn(t, h.clone, "log", "-1", "--format=%P"); got != draft+" "+notes {
+		t.Fatalf("merge parents %q", got)
+	}
+	if refsOf(t, h.bare) != sent {
+		t.Fatal("the merge sent something to GitHub")
+	}
+}
+
+// Scenarios: Merge with uncommitted changes, Changed since the preview.
+func TestMergeRefusesUncommittedChangesAndMovedBranches(t *testing.T) {
+	h := newOpened(t)
+	sideBranch(t, h.clone, "notes", "notes.tex", "my notes\n")
+	commitIn(t, h.clone, "main.tex", "edited on main\n")
+	p := h.mergePreview(t, "notes", "into")
+
+	write(t, h.clone, "main.tex", "unfinished\n")
+	before := copyState(t, h.clone)
+	e := errorBody(t, h.mergeBranch(t, testRepo, p, "notes", "into", "Merge"), 409, "dirty")
+	if files, _ := json.Marshal(e["files"]); string(files) != `[{"path":"main.tex","status":"modified"}]` {
+		t.Errorf("dirty files = %s", files)
+	}
+	if copyState(t, h.clone) != before {
+		t.Fatal("a refused merge changed the copy")
+	}
+
+	// The current branch moved, by a commit.
+	h.commit(t, "Unfinished")
+	before = copyState(t, h.clone)
+	wantError(t, h.mergeBranch(t, testRepo, p, "notes", "into", "Merge"), 409, "changed")
+	if copyState(t, h.clone) != before {
+		t.Fatal("a refused merge changed the copy")
+	}
+	// The other branch moved.
+	p = h.mergePreview(t, "notes", "into")
+	gitIn(t, h.clone, "branch", "--force", "notes", "notes~1")
+	before = copyState(t, h.clone)
+	wantError(t, h.mergeBranch(t, testRepo, p, "notes", "into", "Merge"), 409, "changed")
+	if copyState(t, h.clone) != before {
+		t.Fatal("a refused merge changed the copy")
+	}
+}
+
+// A merge needs a branch, no merge in progress, and another branch to take.
+func TestMergeRefusals(t *testing.T) {
+	h := newOpened(t)
+	gitIn(t, h.clone, "branch", "notes")
+	wantError(t, h.previewMerge(t, testRepo, "notes", "sideways"), 400, "bad_request")
+	wantError(t, h.previewMerge(t, testRepo, "main", "into"), 400, "bad_request")
+	wantError(t, h.previewMerge(t, testRepo, "a..b", "into"), 400, "bad_branch")
+	wantError(t, h.previewMerge(t, testRepo, "nowhere", "into"), 404, "not_found")
+	p := h.mergePreview(t, "notes", "into")
+	wantError(t, h.mergeBranch(t, testRepo, p, "notes", "into", " "), 400, "bad_request")
+
+	h.conflictOnMain(t)
+	wantError(t, h.mergeBranch(t, testRepo, p, "notes", "into", "Merge"), 409, "merging")
+	ok[statusBody](t, h.call(t, "POST", testRepo+"/git/merge/abort", nil))
+
+	gitIn(t, h.clone, "switch", "--quiet", "--detach")
+	wantError(t, h.previewMerge(t, testRepo, "notes", "into"), 409, "detached")
+	wantError(t, h.mergeBranch(t, testRepo, p, "notes", "into", "Merge"), 409, "detached")
+}
+
+// In a local-only project, Merge… works from the copy alone.
+func TestLocalOnlyMergesBranches(t *testing.T) {
+	h, r, dir := newLocal(t)
+	write(t, os.Getenv("GIT_CONFIG_GLOBAL"), "", "[user]\n\tname = Ada Author\n\temail = ada@example.com\n")
+	notes := sideBranch(t, dir, "notes", "notes.tex", "my notes\n")
+	main := commitIn(t, dir, "main.tex", "edited on main\n")
+	calls, sent := h.fake.Total(), refsOf(t, h.bare)
+
+	p := ok[mergePreviewBody](t, h.previewMerge(t, r, "notes", "into"))
+	if p.Outcome != "merge" || len(p.Files) != 1 {
+		t.Fatalf("preview: %+v", p)
+	}
+	ok[statusBody](t, h.mergeBranch(t, r, p, "notes", "into", "Merge notes into main"))
+	if got := gitIn(t, dir, "log", "-1", "--format=%P %an"); got != main+" "+notes+" Ada Author" {
+		t.Fatalf("merge commit %q", got)
+	}
+	if h.fake.Total() != calls || refsOf(t, h.bare) != sent {
+		t.Fatal("the merge reached the remote")
+	}
+}
