@@ -25,7 +25,7 @@ Setting commits aside on a new branch, the way out of a conflict that this spec 
 
 **Where to revise.** A collaborator may revise on the branch they were sent or start their own branch. Revisions sets no default [1, Q1].
 
-**Reading history.** Choosing View this version in the history shows the manuscript as it was at that commit. This snapshot is read-only. The header, which names the branch while on one, reads "Read-only: earlier version" instead. Clicking it explains why and offers two exits: Return to the branch most recently left, and Start a branch here [1, Q3, Q4, Q15].
+**Reading history.** Choosing View this version in the history shows the manuscript as it was at that commit. This snapshot is read-only. The header, which names the branch while on one, reads "Read-only: earlier version" instead. Clicking it explains why and offers two exits: Return to the branch most recently left, and Start a branch here [1, Q3, Q4, Q15]. A commit that is a branch's latest commit also offers Switch to that branch, beside View this version in the history and in the dialog when the snapshot is that commit, so a branch can be opened for editing from the history without Branch… [17].
 
 **Moving with unfinished work.** Viewing a version, switching branch, opening a link, and Get latest all need a clean working copy. When there are uncommitted changes, one prompt lists them and offers Commit, Discard, or Cancel. After a commit or a confirmed discard, Revisions completes the move [1, Q2, Q7].
 
@@ -33,7 +33,7 @@ Setting commits aside on a new branch, the way out of a conflict that this spec 
 
 **Combining changes.** Where the collaborator and a co-author both changed one passage, Revisions combines the two word by word when their edits touch different words, and waits for the collaborator to read the result before it finishes. Where both changed the same words, the Combine changes window shows Git's conflict block with plain instructions. Each card offers its versions as one choice, such as Mine, GitHub's, or Both, and the collaborator can also edit the block there; switching between versions never loses what they typed. Commit sits at the top of the window, under the merge's description, which Edit opens for changes, and the window says when nothing is left to choose. Beside Commit, Save mine on a new branch, use GitHub's… keeps the collaborator's commits on a new branch on this computer and returns the shared branch to GitHub's version, so they can start again from it. Closing the window goes back to how things were before Get latest [12; 14; 15].
 
-**Merging branches.** Merge… brings one branch's work into another on this computer, for example commits set aside on a new branch back into the shared branch. The collaborator chooses the direction, into the current branch or from it into another, and picks the other branch on the history graph, condensed to the commits that could move. Before anything changes, a preview says what the merge will do: nothing, only move the target forward, or change listed files, with how many passages will combine and how many will need a choice. Merging into another branch switches to it and stays there. A conflict continues in the Combine changes window, with the two sides named by their branches. Nothing is sent until the collaborator chooses Send [15].
+**Merging branches.** Merge… brings one branch's work into another on this computer, for example commits set aside on a new branch back into the shared branch. The collaborator chooses the direction, into the current branch or from it into another, and picks the other branch by its row on the history graph, condensed to the commits that could move. Merging into the current branch, an earlier commit can be picked instead, to merge the other branch only up to it. Before anything changes, a preview says what the merge will do: nothing, only move the target forward, or change listed files, with how many passages will combine and how many will need a choice. Merging into another branch switches to it and stays there. A conflict continues in the Combine changes window, with the two sides named by their branches and the description editable there. Nothing is sent until the collaborator chooses Send [15; 17].
 
 **Sharing.** Send pushes the current branch. Pull request… sends the branch if needed and opens the pull request in one step. A collaborator who revised directly on the shared branch can still package that work as a pull request: Revisions asks for a branch name, moves the unsent commits onto it, and returns the shared branch to match GitHub [1, Q11].
 
@@ -109,7 +109,7 @@ When Get latest or Merge… stops on a conflict, Revisions merges each conflicte
 
 A file that is not UTF-8 text keeps the collaborator's version, and a file deleted on one side keeps Git's handling, as `specs/architecture.md` describes. The merge stops before its commit even when every passage combines, so the collaborator reads the result first [12, Q1].
 
-**The Combine changes window.** It opens when Get latest or Merge… stops on a conflict, and from the merge banner while the merge is unfinished. It is the size of the Commit… window. Its heading names the authors of the incoming commits, or after Merge… the branch they come from, and counts the passages that still need a choice. Once none does, it reads "Everything is resolved. Commit to finish combining." Under the heading is the description the merge commit will have, shown as text with Edit beside it. Edit turns the text into a field and becomes Save, which keeps the change and locks the text again. The description starts as "Combine local changes with GitHub latest" after Get latest, and as the description set in the Merge window after Merge…; it is the commit form's description, so a change in either place shows in both. Under the description, one row holds Commit and, after Get latest, Save mine on a new branch, use GitHub's…, so every way to finish is in view before the cards. Commit is disabled while any passage needs a choice and highlighted once none does. Below the row is one card per passage, grouped by file, in file order [12, Q2; 14; 15, Q5].
+**The Combine changes window.** It opens when Get latest or Merge… stops on a conflict, and from the merge banner while the merge is unfinished. It is the size of the Commit… window. Its heading names the authors of the incoming commits, or after Merge… the branch they come from, and counts the passages that still need a choice. Once none does, it reads "Everything is resolved. Commit to finish combining." Under the heading is the description the merge commit will have, shown as text with Edit beside it. Edit turns the text into a field and becomes Save, which keeps the change and locks the text again. The description starts as "Combine local changes with GitHub latest" after Get latest, and as "Merge `<source>` into `<target>`" after Merge…, as Merging branches names the two; it is the commit form's description, so a change in either place shows in both. Under the description, one row holds Commit and, after Get latest, Save mine on a new branch, use GitHub's…, so every way to finish is in view before the cards. Commit is disabled while any passage needs a choice and highlighted once none does. Below the row is one card per passage, grouped by file, in file order [12, Q2; 14; 15, Q5; 17].
 
 Each card offers its versions as one set of options, with the option for the text the file holds selected. Choosing an option puts that version in the passage at once [14]:
 
@@ -131,20 +131,26 @@ A choice or an edit in a card is saved to the file as typing in the editor is, w
 **Merge….** It sits in the Changes & history row after Branch… and before Pull request…, in local-only projects too. It is disabled on a snapshot and while a merge is unfinished. It opens the Merge window, the size of the Commit… window, which holds, from top to bottom [15, Q5]:
 
 - **Direction.** Two options: Merge another branch into `<current>`, selected at first, and Merge `<current>` into another branch.
-- **The graph.** The history graph as Changes & history draws it, condensed for the direction. When merging into the current branch, a commit shows only if the current branch lacks it. When merging the current branch into another, a commit shows only if the current branch has it and at least one other branch lacks it. Branch tips and split points always show, and every other run of commits becomes one row, "N earlier commits". Clicking a branch's chip picks that branch, whether it is on this computer or only on GitHub; the current branch cannot be picked. Once a branch is picked, its lane and the current branch's are highlighted, the commits that would move are marked, the rest is dimmed, and an arrow shows the direction [15, Q1].
+- **The graph.** The history graph as Changes & history draws it, condensed for the direction. When merging into the current branch, a commit shows only if the current branch lacks it. When merging the current branch into another, a commit shows only if the current branch has it and at least one other branch lacks it. Branch tips and split points always show, and every other run of commits becomes one row, "N earlier commits". Clicking anywhere on a row picks from it [17]:
+  - A row at a branch's tip picks that branch, whether it is on this computer or only on GitHub. When several branches have their tip there, the row picks the first of them that can be picked, in chip order, and clicking a chip picks that chip's branch. The current branch cannot be picked.
+  - When merging into the current branch, any other row of a commit the current branch lacks picks that commit, and the merge takes the other branch only up to it. The source is then named after the branch that holds the commit with the fewest commits after it, as "`<branch>` up to `<commit>`", with the commit's short hash.
+  - Other rows, and every row that is not at a branch's tip when merging the current branch into another, pick nothing.
+
+  Once a branch or commit is picked, its lane and the current branch's are highlighted, the commits that would move are marked, the rest is dimmed, and an arrow shows the direction [15, Q1].
 - **The preview.** Once a branch is picked, one line gives the outcome:
   - "`<target>` already has everything on `<source>`. Nothing to merge."
   - "`<target>` moves forward to include N commits. No merge commit."
   - "N files change.", followed by how many passages combine automatically and how many need a choice, when any do.
 
   Below it, each file the merge would change on the target is listed with its result: changes cleanly, N passages combine, or N passages need a choice. Clicking a file shows what the merge would change in it, in the diff view of Commit…, with a passage that needs a choice shown as both versions. When the merge goes into another branch, the preview says "You'll be switched to `<target>`." When GitHub has commits on the target that this computer lacks, it says to use Get latest on the target before sending. The preview is worked out from Git's objects, as the word merge would do it, and changes no file, branch, or index [15, Q3; 16].
-- **The description.** "Merge `<source>` into `<target>`", shown as text with Edit, which turns it into a field and becomes Save [15, Q5].
-- **Merge**, disabled until a branch is picked and when there is nothing to merge, and **Cancel**.
+- **Merge**, disabled until a branch or commit is picked and when there is nothing to merge, and **Cancel**.
+
+The window has no description. The merge's description is "Merge `<source>` into `<target>`", and it is edited, when the merge stops on a conflict, at the top of Combine changes [17].
 
 **After Merge.** Merge is a move: uncommitted changes bring up the move prompt, and the merge goes on after a commit or a confirmed discard. When the merge goes into another branch, Revisions first switches to it, creating a local branch that tracks it when it exists only on GitHub, and stays on it [15, Q2]. Then:
 
 - a target that the source only extends moves forward to the source, with no merge commit;
-- a merge that Git completes is committed at once with the description, since the preview was the review;
+- a merge that Git completes is committed at once with "Merge `<source>` into `<target>`", since the preview was the review;
 - a conflict is merged again by words and opens Combine changes, as after Get latest, with the sides named by their branches and no Save mine on a new branch.
 
 If either branch moved after the preview, Revisions merges nothing, says so, and shows the new preview. Nothing is sent: the merged branch goes to GitHub with Send. In a local-only project the branches that Git last fetched from `origin` stand in for GitHub's [15, Q5].
@@ -382,6 +388,30 @@ A commit selected in the history SHALL offer View this version, which puts the c
 - WHEN the PDF was built from one version and the user moves to another
 - THEN the PDF view shows the out-of-date warning
 
+### Requirement: Switch to a branch from the history
+
+A commit selected in the history that is the latest commit of a branch other than the current one SHALL offer Switch to `<branch>` for each such branch, before View this version. A branch only on GitHub SHALL be offered, and switching to it SHALL create a local branch that tracks it, as Branch… does. A GitHub branch whose copy on this computer is at another commit SHALL NOT be offered there, because switching to it would not reach the selected commit. On a snapshot at such a commit, the Read-only: earlier version dialog SHALL offer the same, leaving out the branch that Return names. Switching SHALL be a move. Branch… SHALL keep offering every branch [17].
+
+#### Scenario: Switch from the history
+
+- WHEN the user on `main` selects the commit at the tip of `notes` and chooses Switch to notes
+- THEN the clone is on `notes`, the header names it, and the editor accepts edits
+
+#### Scenario: Only a branch's latest commit offers a switch
+
+- WHEN the user selects a commit that is no branch's latest commit
+- THEN the commit offers View this version and no Switch
+
+#### Scenario: Switch from a snapshot
+
+- WHEN the user has viewed the commit at the tip of `notes` with View this version and chooses Switch to notes in the Read-only: earlier version dialog
+- THEN the clone is on `notes` and the editor accepts edits
+
+#### Scenario: Switch to a branch only on GitHub
+
+- WHEN the user selects the tip of a branch that exists only on GitHub and chooses Switch to that branch
+- THEN Revisions creates a local branch that tracks it, switches to it, and the editor accepts edits
+
 ### Requirement: Get latest
 
 Get latest SHALL fetch and then merge the current branch's GitHub branch. It is a move, so uncommitted changes SHALL bring up the move prompt, and the server SHALL refuse to merge while any uncommitted change exists. When Git reports a conflict, Revisions SHALL merge each conflicted text file again word by word, as Combining changes describes, SHALL stop before the merge commit even when every passage combines, and SHALL open the Combine changes window. Undo this merge SHALL restore the copy as it was before Get latest [1, Q7; 12, Q1].
@@ -481,7 +511,7 @@ While a merge from Get latest is unfinished, Revisions SHALL offer Save mine on 
 
 ### Requirement: Merge branches
 
-Revisions SHALL offer Merge… in Changes & history, except on a snapshot and during an unfinished merge. Its window SHALL let the user choose between merging another branch into the current one and merging the current one into another, and SHALL let them pick the other branch, on this computer or on GitHub, by its chip on the history graph, condensed to the commits that the chosen direction could move, with branch tips and split points always shown. Once a branch is picked, the window SHALL preview the outcome without changing any file, branch, or index: nothing to merge, a move forward with no merge commit, or the files that change, each with its result and its diff, counting the passages that combine and those that need a choice. It SHALL say when the merge switches to another branch, and when GitHub has commits on the target that this computer lacks. Its description SHALL be "Merge `<source>` into `<target>`", with Edit, which SHALL become Save. Merge SHALL be a move. A merge into another branch SHALL switch to it first and stay on it. A merge that Git completes SHALL be committed at once with the description, and a conflict SHALL open Combine changes with the sides named by their branches. Revisions SHALL merge nothing when either branch moved after the preview, and SHALL NOT send anything [15].
+Revisions SHALL offer Merge… in Changes & history, except on a snapshot and during an unfinished merge. Its window SHALL let the user choose between merging another branch into the current one and merging the current one into another, and SHALL let them pick the other branch, on this computer or on GitHub, by clicking its row on the history graph, condensed to the commits that the chosen direction could move, with branch tips and split points always shown. When merging into the current branch, it SHALL also let them pick an earlier commit that the current branch lacks, to merge the other branch only up to it. Once a branch or commit is picked, the window SHALL preview the outcome without changing any file, branch, or index: nothing to merge, a move forward with no merge commit, or the files that change, each with its result and its diff, counting the passages that combine and those that need a choice. It SHALL say when the merge switches to another branch, and when GitHub has commits on the target that this computer lacks. The window SHALL NOT show a description. The merge's description SHALL be "Merge `<source>` into `<target>`", editable only in Combine changes. Merge SHALL be a move. A merge into another branch SHALL switch to it first and stay on it. A merge that Git completes SHALL be committed at once with the description, and a conflict SHALL open Combine changes with the sides named by their branches. Revisions SHALL merge nothing when either branch moved after the preview, and SHALL NOT send anything [15; 17].
 
 #### Scenario: Merge a branch into this one
 
@@ -501,7 +531,7 @@ Revisions SHALL offer Merge… in Changes & history, except on a snapshot and du
 #### Scenario: Merge with a conflict
 
 - WHEN the user chooses Merge after a preview that counted a passage needing a choice
-- THEN Combine changes opens with the description from the Merge window, the passage's conflict block marked `<<<<<<< <current branch>` and `>>>>>>> <other branch>`, options named by the two branches, and no Save mine on a new branch
+- THEN Combine changes opens with the description "Merge `<other branch>` into `<current branch>`", the passage's conflict block marked `<<<<<<< <current branch>` and `>>>>>>> <other branch>`, options named by the two branches, and no Save mine on a new branch
 
 #### Scenario: Undo a merge into another branch
 
@@ -543,10 +573,20 @@ Revisions SHALL offer Merge… in Changes & history, except on a snapshot and du
 - WHEN either branch moves after the preview and the user chooses Merge
 - THEN Revisions merges nothing, says that a branch changed, and shows the new preview
 
-#### Scenario: Edit the merge description
+#### Scenario: Pick a branch by its row
 
-- WHEN the user chooses Edit in the Merge window, changes the description, chooses Save, and then chooses Merge on a merge that Git completes
-- THEN the merge commit has the changed description
+- WHEN the user clicks the row at the tip of `notes` away from its chip
+- THEN `notes` is picked and the preview shows
+
+#### Scenario: Merge up to an earlier commit
+
+- WHEN the user on `main` picks the older of the two commits that `notes` has and `main` lacks, and chooses Merge
+- THEN only that commit's changes are merged, the merge commit's description is "Merge notes up to `<its short hash>` into main", and `notes` is unchanged
+
+#### Scenario: Edit the description of a merge between branches
+
+- WHEN a merge between branches stops on a conflict, and the user chooses Edit at the top of Combine changes, changes the description, chooses Save, resolves the passage, and chooses Commit
+- THEN the Merge window showed no description, and the merge commit has the changed description
 
 ### Requirement: Check GitHub for changes
 
@@ -767,7 +807,7 @@ Force-push SHALL list the remote commits it will erase and SHALL use `--force-wi
 
 **Reading history without a checkout.** The working copy would stay put while an earlier version is shown, so viewing would never need the prompt. Deferred: it needs the server to serve and build a second file tree, and with commit-only the rule stays simple [1, Q1].
 
-**More exits from a snapshot.** "Edit from this version" in the history, and a chooser among branches at that commit. Dropped to keep the snapshot dialog to two exits [1, Q4].
+**More exits from a snapshot.** "Edit from this version" in the history, and a chooser among branches at that commit. Dropped to keep the snapshot dialog to two exits [1, Q4]. In the Merge… walkthroughs the owner viewed branches read-only from the history and found no way into editing them, because switching was only under Branch…. Switch to `<branch>` was then added for a branch's latest commit only, where switching shows the same files that were being viewed. An earlier commit is still edited only through Start a branch here [17].
 
 **Deleting only branches whose commits exist elsewhere.** Safe by construction, but after a squash merge Git sees the commits nowhere else, so finished branches could not be deleted [1, Q5].
 
@@ -806,6 +846,10 @@ Force-push SHALL list the remote commits it will erase and SHALL use `--force-wi
 **"This branch" and "Incoming" as the side names in a merge between branches.** Short and always fitting, but the collaborator has to remember which branch is which [15, Q4].
 
 **Undo this merge beside ✕ in Combine changes.** Built with the window and dropped, because both undo the merge [15].
+
+**An editable description in the Merge window.** Built with Merge… and dropped, because Combine changes repeats it and a merge that Git completes needs no other description than the branches' names [17].
+
+**Picking a commit in both directions.** Merging the current branch into another only up to one of its commits needs a second pick, of the target, in the same window. Left out until someone asks for it [17].
 
 **A checkout identity on every save.** Built in the earlier attempt to stop a late save from crossing a switch. Dropped to keep the save contract. A stress test then found the cases that the save ordering in this spec closes [1, Q8, Q14].
 
@@ -858,3 +902,4 @@ Force-push SHALL list the remote commits it will erase and SHALL use `--force-wi
 - [14] `notes/feedback-sandbox-01.md`. The owner's walkthroughs of combining changes against a fake GitHub, and the five changes approved, 2026-12-10.
 - [15] `notes/grill-merge-branches-01.md`. Interview on merging branches with Merge…, and on the description and ✕ in Combine changes, 2026-12-10. Q numbers refer to its questions.
 - [16] `git-merge-tree(1)`, Git 2.53.0.
+- [17] `notes/feedback-sandbox-02.md`. The owner's walkthroughs of Merge… against a fake GitHub, and the four changes approved, 2026-12-11.
