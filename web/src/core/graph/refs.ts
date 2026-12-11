@@ -49,6 +49,27 @@ export function refChips(
 	return { chips: sorted, detached: branch === null && refs.includes("HEAD") };
 }
 
+/**
+ * The branches whose latest commit has `refs`, for Merge… to pick and the
+ * history to switch to: in chip order, without `current` or remotes other
+ * than origin, and without a GitHub branch whose copy on this computer
+ * (in `here`) is at another commit.
+ */
+export function tipBranches(
+	refs: readonly string[],
+	current: string | null,
+	here: ReadonlySet<string>,
+): string[] {
+	return refChips(refs, current)
+		.chips.filter(
+			(c) =>
+				c.name !== current &&
+				(c.where !== "remote" ||
+					(refs.includes(ORIGIN + c.name) && !here.has(c.name))),
+		)
+		.map((c) => c.name);
+}
+
 /** A branch the user can switch to. */
 export interface BranchChoice {
 	name: string;

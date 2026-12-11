@@ -205,13 +205,18 @@ export interface MergePreview {
 	fingerprint: string;
 }
 
-/** Errors: 400 `bad_request`, `bad_branch`, 404 `not_found`, 409 `detached`. */
+/**
+ * `commit`, only `into`, is a commit on `branch` at which the merge stops.
+ * Errors: 400 `bad_request`, `bad_branch`, `bad_commit`, 404 `not_found`,
+ * 409 `detached`.
+ */
 export function gitMergePreview(
 	id: RepoId,
 	branch: string,
 	direction: MergeDirection,
+	commit = "",
 ): Promise<MergePreview> {
-	const q = new URLSearchParams({ branch, direction });
+	const q = new URLSearchParams({ branch, direction, commit });
 	return json("GET", `${R(id)}/git/merge/preview?${q}`);
 }
 
@@ -228,10 +233,12 @@ export function gitMergeBranch(
 	direction: MergeDirection,
 	message: string,
 	fingerprint: string,
+	commit = "",
 ): Promise<GitStatus> {
 	return op("POST", `${R(id)}/git/merge`, {
 		branch,
 		direction,
+		commit,
 		message,
 		fingerprint,
 	});

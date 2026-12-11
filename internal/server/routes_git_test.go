@@ -1754,7 +1754,7 @@ func TestMergeABranchIntoThisOne(t *testing.T) {
 	}
 }
 
-// Scenarios: Merge this branch into another, Edit the merge description.
+// Scenario: Merge this branch into another.
 func TestMergeThisBranchIntoAnother(t *testing.T) {
 	h := newOpened(t)
 	notes := sideBranch(t, h.clone, "notes", "notes.tex", "my notes\n")

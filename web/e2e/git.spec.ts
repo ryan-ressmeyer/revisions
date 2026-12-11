@@ -1123,7 +1123,7 @@ function commitFile(dir: string, subject: string, path: string, text: string) {
 	return git(dir, "rev-parse", "HEAD");
 }
 
-test("Merge a branch into this one, Condensed graph, Edit the merge description: Merge… sits after Branch…, the graph runs the commits every branch has into one row, picking notes previews the file it adds as changing cleanly with its diff, and the edited description is the merge commit's on main, with nothing sent", async ({
+test("Merge a branch into this one, Condensed graph: Merge… sits after Branch…, the graph runs the commits every branch has into one row, picking notes previews the file it adds as changing cleanly with its diff, and the merge commit on main is Merge notes into main, with nothing sent", async ({
 	page,
 	github,
 	server,
@@ -1173,13 +1173,6 @@ test("Merge a branch into this one, Condensed graph, Edit the merge description:
 	await files.getByRole("button", { name: "notes.tex" }).click();
 	await expect(w.locator(".diff-add")).toContainText("% my notes");
 	await expect(w).not.toContainText("You'll be switched");
-	await expect(description(w)).toHaveText("Merge notes into main");
-	await w.getByRole("button", { name: "Edit", exact: true }).click();
-	await w
-		.getByRole("textbox", { name: "Description" })
-		.fill("Bring my notes in");
-	await w.getByRole("button", { name: "Save", exact: true }).click();
-	await expect(description(w)).toHaveText("Bring my notes in");
 	expect(git(dir, "rev-parse", "HEAD")).toBe(main);
 
 	await w.getByRole("button", { name: "Merge", exact: true }).click();
@@ -1188,7 +1181,7 @@ test("Merge a branch into this one, Condensed graph, Edit the merge description:
 		"notes was merged into main. Nothing was sent.",
 	);
 	expect(git(dir, "log", "-1", "--format=%P %s")).toBe(
-		`${main} ${notes} Bring my notes in`,
+		`${main} ${notes} Merge notes into main`,
 	);
 	expect(git(dir, "branch", "--show-current")).toBe("main");
 	expect(git(bare(github), "for-each-ref")).toBe(sent);
@@ -1375,6 +1368,149 @@ test("Merge into a branch only on GitHub, Merge with uncommitted changes: Merge 
 	await expect.poll(() => editorText(page)).toContain("% unfinished");
 	await expect.poll(() => editorText(page)).toContain("\\title{Draft Title}");
 	expect(git(bare(github), "for-each-ref")).toBe(sent);
+});
+
+test("Pick a branch by its row: a click anywhere on a branch's row picks it, the first in chip order where branches share a row, a chip picks its own branch, and rows of the current branch or of no branch pick nothing", async ({
+	page,
+	server,
+}) => {
+	await open(page);
+	const dir = server.paper;
+	git(dir, "switch", "--quiet", "-c", "notes");
+	commitFile(dir, "My notes", "notes.tex", "% my notes\n");
+	git(dir, "switch", "--quiet", "-c", "aside", "main");
+	commitFile(dir, "Aside", "aside.tex", "% aside\n");
+	git(dir, "branch", "zeta");
+	git(dir, "switch", "--quiet", "main");
+	commitFile(dir, "Main first", "one.tex", "% one\n");
+	commitFile(dir, "Main edit", "two.tex", "% two\n");
+	const p = await openPanel(page);
+	await expect(history(page)).toContainText("Main edit");
+	await p.getByRole("button", { name: "Merge…" }).click();
+	const w = mergeWindow(page);
+	const row = (subject: string) =>
+		w
+			.getByRole("list", { name: "History" })
+			.getByRole("listitem")
+			.filter({ hasText: subject })
+			.getByText(subject, { exact: true });
+	const preview = w.getByRole("region", { name: "Preview" });
+
+	await row("Main edit").click();
+	await row("Initial manuscript").click();
+	await expect(preview).toHaveCount(0);
+
+	await row("My notes").click();
+	await expect(pick(w, "notes")).toHaveAttribute("aria-pressed", "true");
+	await expect(preview).toContainText("1 file changes.");
+	await row("Aside").click();
+	await expect(pick(w, "aside")).toHaveAttribute("aria-pressed", "true");
+	await expect(pick(w, "zeta")).toHaveAttribute("aria-pressed", "false");
+	await pick(w, "zeta").click();
+	await expect(pick(w, "zeta")).toHaveAttribute("aria-pressed", "true");
+	await expect(pick(w, "aside")).toHaveAttribute("aria-pressed", "false");
+
+	await w
+		.getByRole("radio", { name: "Merge main into another branch" })
+		.check();
+	await row("Main first").click();
+	await expect(pick(w, "zeta")).toHaveAttribute("aria-pressed", "true");
+	await row("My notes").click();
+	await expect(pick(w, "notes")).toHaveAttribute("aria-pressed", "true");
+	await expect(preview).toContainText("You'll be switched to notes.");
+});
+
+test("Merge up to an earlier commit: on main, the older of notes' two commits picks notes up to it, and the merge takes only its change, leaving notes as it was", async ({
+	page,
+	server,
+}) => {
+	await open(page);
+	const dir = server.paper;
+	git(dir, "switch", "--quiet", "-c", "notes");
+	const first = commitFile(dir, "First note", "notes.tex", "% first\n");
+	const notes = commitFile(dir, "Second note", "later.tex", "% later\n");
+	git(dir, "switch", "--quiet", "main");
+	const main = commitFile(dir, "Main edit", "two.tex", "% two\n");
+	const short = first.slice(0, 7);
+	const p = await openPanel(page);
+	await expect(history(page)).toContainText("Main edit");
+	await p.getByRole("button", { name: "Merge…" }).click();
+	const w = mergeWindow(page);
+	const row = w
+		.getByRole("list", { name: "History" })
+		.getByRole("listitem")
+		.filter({ hasText: "First note" });
+	await row.getByText("First note", { exact: true }).click();
+	await expect(row).toContainText(`notes up to ${short} → main`);
+	await expect(pick(w, "notes")).toHaveAttribute("aria-pressed", "false");
+	await expect(w).toContainText("1 file changes.");
+	await expect(
+		w
+			.getByRole("list", { name: "Files the merge changes" })
+			.getByRole("listitem"),
+	).toHaveText([/notes\.tex.*changes cleanly/]);
+
+	await w.getByRole("button", { name: "Merge", exact: true }).click();
+	await expect(w).toBeHidden();
+	await expect(p.getByRole("status")).toContainText(
+		`notes up to ${short} was merged into main. Nothing was sent.`,
+	);
+	expect(git(dir, "log", "-1", "--format=%P %s")).toBe(
+		`${main} ${first} Merge notes up to ${short} into main`,
+	);
+	expect(git(dir, "rev-parse", "notes")).toBe(notes);
+	expect(git(dir, "ls-files", "later.tex")).toBe("");
+});
+
+test("Edit the description of a merge between branches: the Merge window shows no description, and the one edited at the top of Combine changes is the merge commit's", async ({
+	page,
+	server,
+}) => {
+	await open(page);
+	const dir = server.paper;
+	const retitled = (subject: string, title: string) =>
+		commitFile(
+			dir,
+			subject,
+			"main.tex",
+			readFileSync(join(dir, "main.tex"), "utf8").replace(
+				TITLE,
+				`\\title{${title}}`,
+			),
+		);
+	git(dir, "switch", "--quiet", "-c", "notes");
+	const notes = retitled("My notes", "My Title");
+	git(dir, "switch", "--quiet", "main");
+	const main = retitled("Main edit", "Main Title");
+	const p = await openPanel(page);
+	await expect(history(page)).toContainText("Main edit");
+	await p.getByRole("button", { name: "Merge…" }).click();
+	const w = mergeWindow(page);
+	await pick(w, "notes").click();
+	await expect(w).toContainText("1 passage needs a choice");
+	await expect(w).not.toContainText("Merge notes into main");
+	await expect(
+		w.getByRole("button", { name: "Edit", exact: true }),
+	).toHaveCount(0);
+	await w.getByRole("button", { name: "Merge", exact: true }).click();
+
+	const c = combineWindow(page);
+	await expect(description(c)).toHaveText("Merge notes into main");
+	await c.getByRole("button", { name: "Edit", exact: true }).click();
+	await c
+		.getByRole("textbox", { name: "Description" })
+		.fill("Take my title from notes");
+	await c.getByRole("button", { name: "Save", exact: true }).click();
+	await expect(description(c)).toHaveText("Take my title from notes");
+	await passage(c, 1)
+		.getByRole("radio", { name: "notes", exact: true })
+		.check();
+	await expect(c).toContainText(RESOLVED);
+	await c.getByRole("button", { name: "Commit", exact: true }).click();
+	await expect(c).toBeHidden();
+	expect(git(dir, "log", "-1", "--format=%P %s")).toBe(
+		`${main} ${notes} Take my title from notes`,
+	);
 });
 
 test("Branch removed on GitHub: Get latest explains it and Send puts it back", async ({

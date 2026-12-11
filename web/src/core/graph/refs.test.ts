@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { branchChoices, refChips } from "./refs";
+import { branchChoices, refChips, tipBranches } from "./refs";
 
 test("a branch that sits at the same commit here and on GitHub is one chip", () => {
 	expect(
@@ -52,5 +52,27 @@ test("branch choices merge local and origin branches and ignore other remotes", 
 		{ name: "draft", local: true, remote: false },
 		{ name: "feature/a", local: false, remote: true },
 		{ name: "main", local: true, remote: true },
+	]);
+});
+
+test("a commit's branches to pick or switch to: other than the current one, in chip order, with a GitHub branch only when this computer lacks it", () => {
+	const here = new Set(["main", "notes", "draft"]);
+	expect(
+		tipBranches(
+			[
+				"HEAD",
+				"refs/heads/main",
+				"refs/remotes/origin/main",
+				"refs/heads/notes",
+				"refs/remotes/origin/fresh",
+				"refs/remotes/origin/draft",
+				"refs/remotes/upstream/main",
+			],
+			"main",
+			here,
+		),
+	).toEqual(["fresh", "notes"]);
+	expect(tipBranches(["HEAD", "refs/heads/main"], null, here)).toEqual([
+		"main",
 	]);
 });

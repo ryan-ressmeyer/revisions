@@ -2,6 +2,7 @@
 // that the chosen direction could move. See "Merging branches" in
 // specs/git-workflow.md.
 import type { GraphCommit } from "./graph";
+import { branchChoices } from "./refs";
 
 /** A commit of `GET R/git/log`, with the full names of the refs at it. */
 export interface RefCommit extends GraphCommit {
@@ -29,6 +30,33 @@ export function reachable(
 		for (const p of parents.get(sha) ?? []) if (parents.has(p)) stack.push(p);
 	}
 	return found;
+}
+
+/**
+ * The branch that holds `sha` with the fewest commits after it, by name on a
+ * tie, or null: the name Merge… gives a merge up to an earlier commit. As
+ * the server reads a branch name, the branch on this computer stands for its
+ * GitHub copy.
+ */
+export function nearestBranch(
+	commits: readonly RefCommit[],
+	sha: string,
+): string | null {
+	const below = reachable(commits, sha);
+	let best: string | null = null;
+	let fewest = Number.POSITIVE_INFINITY;
+	for (const b of branchChoices(commits)) {
+		const ref = b.local
+			? `refs/heads/${b.name}`
+			: `refs/remotes/origin/${b.name}`;
+		const tip = commits.find((c) => c.refs.includes(ref));
+		const on = reachable(commits, tip?.sha ?? "");
+		if (below.size && on.has(sha) && on.size - below.size < fewest) {
+			best = b.name;
+			fewest = on.size - below.size;
+		}
+	}
+	return best;
 }
 
 /** True for the sha of a row that stands for a run of commits. */

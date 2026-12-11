@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { condense, reachable } from "./condense";
+import { condense, nearestBranch, reachable } from "./condense";
 import { layoutGraph } from "./graph";
 
 /** Builds a log from lines like `"C: B A | main origin/main"`: the sha, its
@@ -110,4 +110,37 @@ test("reachable is a commit and its ancestors in the log", () => {
 		"N2",
 	]);
 	expect(reachable(log, "missing").size).toBe(0);
+});
+
+test("Merge up to an earlier commit: the commit is named after the branch with the fewest commits after it, by name on a tie", () => {
+	const commits = history(
+		"L2: L1 | long",
+		"L1: N2",
+		"T1: N2 | tie",
+		"N2: N1 | notes",
+		"N1: M3",
+		"M5: M4 | main origin/main",
+		"M4: M3",
+		"M3: M2",
+		"M2: M1",
+		"M1:",
+	);
+	expect(nearestBranch(commits, "N1")).toBe("notes");
+	expect(nearestBranch(commits, "L1")).toBe("long");
+	expect(nearestBranch(history("A1: X | b", "A2: X | a", "X:"), "X")).toBe("a");
+	expect(nearestBranch(commits, "missing")).toBeNull();
+});
+
+test("Merge up to an earlier commit: a branch on this computer stands for its GitHub copy, so a commit only GitHub's copy holds takes another branch's name", () => {
+	const commits = history(
+		"G2: G1 | origin/notes",
+		"G1: N1 | other",
+		"N2: N1 | notes",
+		"N1:",
+	);
+	expect(nearestBranch(commits, "G2")).toBeNull();
+	expect(nearestBranch(commits, "G1")).toBe("other");
+	expect(nearestBranch(history("G1: N1 | origin/draft", "N1:"), "N1")).toBe(
+		"draft",
+	);
 });

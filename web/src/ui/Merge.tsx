@@ -18,9 +18,9 @@ import {
 	type MergeDirection,
 	type MergePreview,
 } from "../api/git";
-import { condense, reachable } from "../core/graph/condense";
+import { condense, nearestBranch, reachable } from "../core/graph/condense";
 import { layoutGraph } from "../core/graph/graph";
-import { branchChoices, refChips } from "../core/graph/refs";
+import { branchChoices, refChips, tipBranches } from "../core/graph/refs";
 import { DiffView } from "./Diff";
 import { isCode } from "./errors";
 import {
@@ -28,7 +28,6 @@ import {
 	chipTitle,
 	GraphLines,
 	graphWidth,
-	LockedText,
 	Modal,
 	type Move,
 	type Problem,
@@ -46,6 +45,13 @@ const CHANGED =
 
 const plural = (n: number, one: string, many: string) =>
 	`${n} ${n === 1 ? one : many}`;
+
+/** A branch picked on the graph, or, merging into the current branch, an
+ * earlier commit on it that the merge stops at. */
+interface Picked {
+	branch: string;
+	commit?: string;
+}
 
 /** The preview's one line on what the merge does. */
 function outcome(p: MergePreview): string {
@@ -118,15 +124,16 @@ export function MergeDialog({
 	onClose: (message?: string) => void;
 }) {
 	const [direction, setDirection] = useState<MergeDirection>("into");
-	const [picked, setPicked] = useState<string | null>(null);
+	const [picked, setPicked] = useState<Picked | null>(null);
 	const [preview, setPreview] = useState<MergePreview | null>(null);
 	/** Counts up to work the preview out again. */
 	const [version, setVersion] = useState(0);
 	const [file, setFile] = useState<string | null>(null);
-	const [message, setMessage] = useState("");
 	const [problem, setProblem] = useState<Problem | null>(null);
 	const [busy, setBusy] = useState(false);
 	const name = useId();
+	const pickedBranch = picked?.branch ?? null;
+	const pickedCommit = picked?.commit ?? "";
 
 	const fail = useCallback(
 		(error: unknown) => {
@@ -135,30 +142,24 @@ export function MergeDialog({
 		},
 		[onAuthLost],
 	);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: a new pick starts afresh
 	useEffect(() => {
 		setFile(null);
 		setProblem(null);
-		setMessage(
-			picked === null
-				? ""
-				: direction === "into"
-					? `Merge ${picked} into ${branch}`
-					: `Merge ${branch} into ${picked}`,
-		);
-	}, [picked, direction, branch]);
+	}, [pickedBranch, pickedCommit, direction]);
 	// biome-ignore lint/correctness/useExhaustiveDependencies: version asks for the preview again
 	useEffect(() => {
 		setPreview(null);
-		if (picked === null) return;
+		if (pickedBranch === null) return;
 		let live = true;
-		gitMergePreview(id, picked, direction).then(
+		gitMergePreview(id, pickedBranch, direction, pickedCommit).then(
 			(p) => live && setPreview(p),
 			(error) => live && fail(error),
 		);
 		return () => {
 			live = false;
 		};
-	}, [id, picked, direction, version, fail]);
+	}, [id, pickedBranch, pickedCommit, direction, version, fail]);
 
 	const rows = useMemo(
 		() => condense(commits, branch, direction),
@@ -169,10 +170,14 @@ export function MergeDialog({
 		() => new Map(commits.map((c) => [c.sha, c])),
 		[commits],
 	);
-	const here = new Set(
-		branchChoices(commits)
-			.filter((b) => b.local)
-			.map((b) => b.name),
+	const here = useMemo(
+		() =>
+			new Set(
+				branchChoices(commits)
+					.filter((b) => b.local)
+					.map((b) => b.name),
+			),
+		[commits],
 	);
 	// The two branches' commits, from the log: the picked branch is the one on
 	// this computer, else GitHub's.
@@ -183,9 +188,36 @@ export function MergeDialog({
 			),
 		)?.sha ?? "";
 	const ours = tip(branch, false);
-	const theirs = picked === null ? "" : tip(picked, !here.has(picked));
+	const theirs =
+		pickedBranch === null
+			? ""
+			: pickedCommit || tip(pickedBranch, !here.has(pickedBranch));
 	const [source, target] =
 		direction === "into" ? [theirs, ours] : [ours, theirs];
+	/** What each row picks: the first branch whose tip it is, or merging into
+	 * the current branch, a commit that branch lacks. */
+	const picks = useMemo(() => {
+		const mine = reachable(commits, ours);
+		return rows.map((row): Picked | null => {
+			const commit = bySha.get(row.sha);
+			if (!commit) return null;
+			const [first] = tipBranches(commit.refs, branch, here);
+			if (first) return { branch: first };
+			if (direction === "from" || mine.has(row.sha)) return null;
+			const nearest = nearestBranch(commits, row.sha);
+			return nearest ? { branch: nearest, commit: row.sha } : null;
+		});
+	}, [commits, ours, rows, bySha, branch, here, direction]);
+	const other =
+		picked === null
+			? ""
+			: picked.commit
+				? `${picked.branch} up to ${picked.commit.slice(0, 7)}`
+				: picked.branch;
+	const [sourceName, targetName] =
+		direction === "into" ? [other, branch] : [branch, other];
+	const description = `Merge ${sourceName} into ${targetName}`;
+	const named = preview && { ...preview, source: sourceName };
 	const lit = useMemo(() => {
 		if (!picked) return undefined;
 		const onSource = reachable(commits, source);
@@ -206,33 +238,40 @@ export function MergeDialog({
 	}, [picked, commits, rows, layout, source, target]);
 
 	const merge = async () => {
-		if (!preview || picked === null) return;
+		if (!preview || !named || picked === null) return;
 		setProblem(null);
 		if (!(await flush())) {
 			setProblem({ text: UNSAVED });
 			return;
 		}
 		const first = preview;
-		const description = message.trim();
+		const { branch: theirBranch, commit = "" } = picked;
 		// The branch that is not the current one, which a commit in the move
 		// prompt cannot move.
-		const other = direction === "into" ? "sourceHead" : "targetHead";
+		const moved = direction === "into" ? "sourceHead" : "targetHead";
 		let fingerprint = first.fingerprint;
 		let again = false;
 		const move: Move<GitStatus> = {
-			label: `Merge ${first.source} into ${first.target}`,
+			label: description,
 			run: async () => {
 				if (again) {
 					// After the move prompt's commit or discard.
-					const now = await gitMergePreview(id, picked, direction);
-					if (now[other] !== first[other])
+					const now = await gitMergePreview(id, theirBranch, direction, commit);
+					if (now[moved] !== first[moved])
 						throw new ApiError(409, "changed", CHANGED, {});
 					fingerprint = now.fingerprint;
 				}
 				again = true;
-				return gitMergeBranch(id, picked, direction, description, fingerprint);
+				return gitMergeBranch(
+					id,
+					theirBranch,
+					direction,
+					description,
+					fingerprint,
+					commit,
+				);
 			},
-			done: (s) => onMerged(s, first, description),
+			done: (s) => onMerged(s, named, description),
 		};
 		setBusy(true);
 		try {
@@ -273,7 +312,11 @@ export function MergeDialog({
 								type="radio"
 								name={name}
 								checked={direction === d}
-								onChange={() => setDirection(d)}
+								onChange={() => {
+									setDirection(d);
+									// Only a merge into the current branch stops at a commit.
+									setPicked((p) => (p?.commit ? null : p));
+								}}
 							/>
 							{d === "into"
 								? `Merge another branch into ${branch}`
@@ -283,7 +326,9 @@ export function MergeDialog({
 				</fieldset>
 				<p className="help">
 					{picked === null
-						? `Pick the branch to merge ${direction === "into" ? `into ${branch}` : `${branch} into`} by its label below.`
+						? direction === "into"
+							? `Pick the branch to merge into ${branch} by its row below, or an earlier commit to merge it only up to there.`
+							: `Pick the branch to merge ${branch} into by its row below.`
 						: "The commits that would move are marked."}
 				</p>
 				<div className="graph-scroll merge-graph">
@@ -316,6 +361,22 @@ export function MergeDialog({
 								const commit = bySha.get(row.sha);
 								if (!commit) return null;
 								const { chips } = refChips(commit.refs, branch);
+								// The branch on this computer stands for its GitHub copy.
+								const pickable = tipBranches(commit.refs, branch, here);
+								const rowPick = picks[i];
+								const arrow = (
+									<span className="merge-arrow">
+										{direction === "into" ? `→ ${branch}` : `← ${branch}`}
+									</span>
+								);
+								const text = (
+									<>
+										<span className="graph-subject">{commit.subject}</span>
+										<span className="graph-meta">
+											{commit.authorName} · <When iso={commit.date} />
+										</span>
+									</>
+								);
 								return (
 									<li key={row.sha} className={`graph-row${dim}${moving}`}>
 										{chips.map((chip) => {
@@ -326,29 +387,20 @@ export function MergeDialog({
 												</>
 											);
 											const key = `${chip.where}:${chip.name}`;
-											// The branch on this computer stands for its GitHub copy.
-											const pickable =
-												chip.name !== branch &&
-												(chip.where !== "remote" || !here.has(chip.name));
-											const isPicked = pickable && chip.name === picked;
-											return pickable ? (
+											const isPicked =
+												!pickedCommit && chip.name === pickedBranch;
+											return pickable.includes(chip.name) ? (
 												<span key={key} className="merge-pick">
 													<button
 														type="button"
 														className={`chip ${chip.where}`}
 														aria-pressed={isPicked}
-														onClick={() => setPicked(chip.name)}
+														onClick={() => setPicked({ branch: chip.name })}
 														title={`${chipTitle(chip, host)} Click to merge ${direction === "into" ? `it into ${branch}` : `${branch} into it`}.`}
 													>
 														{label}
 													</button>
-													{isPicked && (
-														<span className="merge-arrow">
-															{direction === "into"
-																? `→ ${branch}`
-																: `← ${branch}`}
-														</span>
-													)}
+													{isPicked && arrow}
 												</span>
 											) : (
 												<span
@@ -360,10 +412,32 @@ export function MergeDialog({
 												</span>
 											);
 										})}
-										<span className="graph-subject">{commit.subject}</span>
-										<span className="graph-meta">
-											{commit.authorName} · <When iso={commit.date} />
-										</span>
+										{rowPick ? (
+											<button
+												type="button"
+												className="graph-select"
+												aria-pressed={
+													rowPick.commit
+														? rowPick.commit === pickedCommit
+														: undefined
+												}
+												onClick={() => setPicked(rowPick)}
+												title={
+													rowPick.commit
+														? `Click to merge ${rowPick.branch} only up to this commit into ${branch}.`
+														: `Click to merge ${direction === "into" ? `${rowPick.branch} into ${branch}` : `${branch} into ${rowPick.branch}`}.`
+												}
+											>
+												{rowPick.commit && rowPick.commit === pickedCommit && (
+													<span className="merge-pick">
+														{other} {arrow}
+													</span>
+												)}
+												{text}
+											</button>
+										) : (
+											text
+										)}
 									</li>
 								);
 							})}
@@ -381,7 +455,7 @@ export function MergeDialog({
 						) : (
 							<>
 								<p>
-									<b>{outcome(preview)}</b>
+									<b>{named && outcome(named)}</b>
 								</p>
 								{preview.files.length > 0 && (
 									<ul
@@ -422,9 +496,6 @@ export function MergeDialog({
 				)}
 			</div>
 			{problem && <ProblemBox problem={problem} />}
-			{picked !== null && (
-				<LockedText label="Description" value={message} onChange={setMessage} />
-			)}
 			<div className="row end">
 				<button type="button" onClick={() => onClose()} disabled={busy}>
 					Cancel
@@ -433,9 +504,7 @@ export function MergeDialog({
 					type="button"
 					className="primary"
 					onClick={merge}
-					disabled={
-						busy || !preview || preview.outcome === "nothing" || !message.trim()
-					}
+					disabled={busy || !preview || preview.outcome === "nothing"}
 					title="Merge on this computer; nothing is sent (git merge)"
 				>
 					{busy && <Spinner />}Merge
