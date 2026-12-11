@@ -170,14 +170,10 @@ export function MergeDialog({
 		() => new Map(commits.map((c) => [c.sha, c])),
 		[commits],
 	);
-	const here = useMemo(
-		() =>
-			new Set(
-				branchChoices(commits)
-					.filter((b) => b.local)
-					.map((b) => b.name),
-			),
-		[commits],
+	const here = new Set(
+		branchChoices(commits)
+			.filter((b) => b.local)
+			.map((b) => b.name),
 	);
 	// The two branches' commits, from the log: the picked branch is the one on
 	// this computer, else GitHub's.
@@ -199,15 +195,14 @@ export function MergeDialog({
 	const picks = useMemo(() => {
 		const mine = reachable(commits, ours);
 		return rows.map((row): Picked | null => {
-			const commit = bySha.get(row.sha);
-			if (!commit) return null;
-			const [first] = tipBranches(commit.refs, branch, here);
+			if (row.run) return null;
+			const [first] = tipBranches(commits, row.sha, branch);
 			if (first) return { branch: first };
 			if (direction === "from" || mine.has(row.sha)) return null;
 			const nearest = nearestBranch(commits, row.sha);
 			return nearest ? { branch: nearest, commit: row.sha } : null;
 		});
-	}, [commits, ours, rows, bySha, branch, here, direction]);
+	}, [commits, ours, rows, branch, direction]);
 	const other =
 		picked === null
 			? ""
@@ -362,7 +357,7 @@ export function MergeDialog({
 								if (!commit) return null;
 								const { chips } = refChips(commit.refs, branch);
 								// The branch on this computer stands for its GitHub copy.
-								const pickable = tipBranches(commit.refs, branch, here);
+								const pickable = tipBranches(commits, row.sha, branch);
 								const rowPick = picks[i];
 								const arrow = (
 									<span className="merge-arrow">

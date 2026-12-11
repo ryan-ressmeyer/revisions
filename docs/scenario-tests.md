@@ -335,6 +335,15 @@ Requirements from here on are in `specs/git-workflow.md`.
 | Encoding read-only reason | `web/e2e/git.spec.ts: "Encoding read-only reason: a file that is not UTF-8 says so beside its name and offers no branch"` |
 | PDF from another version | `internal/server/routes_build_test.go: TestPDFFromAnotherVersionIsOutOfDate`; `web/e2e/git.spec.ts: "PDF from another version: a snapshot builds, and after Return in the header dialog that PDF is out of date"` |
 
+## Switch to a branch from the history
+
+| Scenario | Test |
+|---|---|
+| Switch from the history | `web/e2e/git.spec.ts: "Switch from the history, Only a branch's latest commit offers a switch: an earlier commit of notes offers only View this version, its tip offers Switch to notes before it, and switching is a move that ends on notes with the editor accepting edits"` |
+| Only a branch's latest commit offers a switch | `web/src/core/graph/refs.test.ts: "a commit's branches to pick or switch to: other than the current one, in chip order, with a GitHub branch only when this computer lacks it"`; `web/e2e/git.spec.ts: "Switch from the history, Only a branch's latest commit offers a switch: an earlier commit of notes offers only View this version, its tip offers Switch to notes before it, and switching is a move that ends on notes with the editor accepting edits"` |
+| Switch from a snapshot | `web/e2e/git.spec.ts: "Switch from a snapshot: the dialog on a branch's latest commit offers Switch to it beside Return, leaving out the branch Return names, and Switch to notes ends on notes with the editor accepting edits"` |
+| Switch to a branch only on GitHub | `web/e2e/git.spec.ts: "Switch to a branch only on GitHub: the tip of GitHub's draft offers Switch to draft, which makes a local draft that tracks it, and the editor accepts edits"` |
+
 ## Get latest
 
 | Scenario | Test |

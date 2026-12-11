@@ -27,6 +27,7 @@ import {
 	gitCheckout,
 	gitCreateBranch,
 	gitFetch,
+	gitLog,
 	gitRunning,
 	gitStatus,
 	onGitHubReached,
@@ -59,6 +60,7 @@ import {
 	needsInlineNotes,
 } from "../core/changes/changes";
 import { marginNoteTrouble } from "../core/changes/notes";
+import { tipBranches } from "../core/graph/refs";
 import { type Engine, engineNeeded } from "../core/latex/engine";
 import type { SourceFile } from "../core/latex/project";
 import type { FileSync, SyncStatus } from "../core/sync/sync";
@@ -77,6 +79,7 @@ import {
 	Modal,
 	MovePrompt,
 	runMove,
+	switchMove,
 	UNSAVED,
 	Unclean,
 	WRITE_ACCESS,
@@ -1531,6 +1534,18 @@ function SnapshotDialog({
 	useEffect(() => {
 		if (naming) input.current?.focus();
 	}, [naming]);
+	/** The branches whose latest commit this is. */
+	const [tips, setTips] = useState<string[]>([]);
+	useEffect(() => {
+		let live = true;
+		gitLog(id).then(
+			(l) => live && setTips(tipBranches(l.commits, head, null)),
+			() => {},
+		);
+		return () => {
+			live = false;
+		};
+	}, [id, head]);
 	const run = async (action: () => Promise<unknown>) => {
 		setProblem("");
 		if (!(await flush())) {
@@ -1553,6 +1568,11 @@ function SnapshotDialog({
 		}
 	};
 	const back = snapshot?.returnTo;
+	const switches = tips.filter((b) => b !== back);
+	const ways = [
+		...(back ? [`return to ${back}`] : []),
+		...switches.map((b) => `switch to ${b}`),
+	];
 
 	if (unclean)
 		return (
@@ -1584,8 +1604,8 @@ function SnapshotDialog({
 			</p>
 			<p>
 				An earlier version is kept as it was, so it cannot be changed. To change
-				the manuscript, {back ? `return to ${back}, or ` : ""}start a branch
-				here: a new line of work that begins at this version.
+				the manuscript, {ways.length ? `${ways.join(", ")}, or ` : ""}start a
+				branch here: a new line of work that begins at this version.
 			</p>
 			{naming ? (
 				<form
@@ -1638,6 +1658,17 @@ function SnapshotDialog({
 							Return to {back}
 						</button>
 					)}
+					{switches.map((b) => (
+						<button
+							key={b}
+							type="button"
+							disabled={busy}
+							onClick={() => run(() => runMove(id, switchMove(id, b)))}
+							title={`Edit branch ${b}, whose latest commit this is`}
+						>
+							Switch to {b}
+						</button>
+					))}
 					<button
 						type="button"
 						disabled={busy}

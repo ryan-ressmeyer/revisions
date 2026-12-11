@@ -50,16 +50,22 @@ export function refChips(
 }
 
 /**
- * The branches whose latest commit has `refs`, for Merge… to pick and the
- * history to switch to: in chip order, without `current` or remotes other
- * than origin, and without a GitHub branch whose copy on this computer
- * (in `here`) is at another commit.
+ * The branches whose latest commit is `sha` in `commits`, for Merge… to pick
+ * and the history to switch to: in chip order, without `current` or remotes
+ * other than origin, and without a GitHub branch whose copy on this computer
+ * is at another commit.
  */
 export function tipBranches(
-	refs: readonly string[],
+	commits: readonly { sha: string; refs: readonly string[] }[],
+	sha: string,
 	current: string | null,
-	here: ReadonlySet<string>,
 ): string[] {
+	const refs = commits.find((c) => c.sha === sha)?.refs ?? [];
+	const here = new Set(
+		branchChoices(commits)
+			.filter((b) => b.local)
+			.map((b) => b.name),
+	);
 	return refChips(refs, current)
 		.chips.filter(
 			(c) =>

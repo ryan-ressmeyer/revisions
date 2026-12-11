@@ -1968,6 +1968,118 @@ test("Branch from an earlier version: Start a branch here asks for a name, the b
 	expect(onDisk(server)).toContain("% on the new branch");
 });
 
+test("Switch from the history, Only a branch's latest commit offers a switch: an earlier commit of notes offers only View this version, its tip offers Switch to notes before it, and switching is a move that ends on notes with the editor accepting edits", async ({
+	page,
+	server,
+}) => {
+	await open(page);
+	const dir = server.paper;
+	git(dir, "switch", "--quiet", "-c", "notes");
+	commitFile(dir, "First note", "notes.tex", "% first\n");
+	const notes = commitFile(dir, "Second note", "later.tex", "% later\n");
+	git(dir, "switch", "--quiet", "main");
+	const p = await openPanel(page);
+	await history(page)
+		.getByRole("button", { name: /First note/ })
+		.click();
+	await expect(
+		p.getByRole("button", { name: "View this version" }),
+	).toBeVisible();
+	await expect(p.getByRole("button", { name: /^Switch to/ })).toHaveCount(0);
+
+	await history(page)
+		.getByRole("button", { name: /Second note/ })
+		.click();
+	await expect(p.locator(".commit-view button")).toHaveText([
+		"Switch to notes",
+		"View this version",
+	]);
+	await typeAtStart(page, "% unfinished\n");
+	await p.getByRole("button", { name: "Switch to notes" }).click();
+	const dialog = prompt(page, "Switch to branch notes");
+	await dialog.getByLabel("Describe your changes").fill("Unfinished");
+	await dialog.getByRole("button", { name: "Commit", exact: true }).click();
+	await expect(dialog).toBeHidden();
+	await expect(topbar(page).getByText("on branch notes")).toBeVisible();
+	expect(git(dir, "rev-parse", "HEAD")).toBe(notes);
+	expect(git(dir, "log", "-1", "--format=%s", "main")).toBe("Unfinished");
+	await typeAtStart(page, "% on notes\n");
+	expect(onDisk(server)).toContain("% on notes");
+});
+
+test("Switch from a snapshot: the dialog on a branch's latest commit offers Switch to it beside Return, leaving out the branch Return names, and Switch to notes ends on notes with the editor accepting edits", async ({
+	page,
+	server,
+}) => {
+	await open(page);
+	const dir = server.paper;
+	git(dir, "switch", "--quiet", "-c", "notes");
+	const notes = commitFile(dir, "My notes", "notes.tex", "% my notes\n");
+	git(dir, "switch", "--quiet", "main");
+	const main = commitFile(dir, "Main edit", "two.tex", "% two\n");
+	git(dir, "branch", "also");
+	const p = await openPanel(page);
+	const view = async (subject: string, sha: string) => {
+		await history(page)
+			.getByRole("button", { name: new RegExp(subject) })
+			.click();
+		await p.getByRole("button", { name: "View this version" }).click();
+		await expect.poll(() => git(dir, "rev-parse", "HEAD")).toBe(sha);
+		await expect(readOnly(page)).toBeVisible();
+	};
+	const dialog = versionDialog(page);
+	const buttons = dialog.locator(".row button");
+
+	// Main's tip, viewed from a snapshot: Return already names main.
+	await view("Initial manuscript", git(dir, "rev-parse", "main~1"));
+	await view("Main edit", main);
+	await readOnly(page).click();
+	await expect(buttons).toHaveText([
+		"Return to main",
+		"Switch to also",
+		"Start a branch here",
+		"Close",
+	]);
+	await dialog.getByRole("button", { name: "Close" }).click();
+
+	await view("My notes", notes);
+	await readOnly(page).click();
+	await expect(buttons).toHaveText([
+		"Return to main",
+		"Switch to notes",
+		"Start a branch here",
+		"Close",
+	]);
+	await dialog.getByRole("button", { name: "Switch to notes" }).click();
+	await expect(dialog).toBeHidden();
+	await expect(topbar(page).getByText("on branch notes")).toBeVisible();
+	expect(git(dir, "branch", "--show-current")).toBe("notes");
+	await typeAtStart(page, "% on notes\n");
+	expect(onDisk(server)).toContain("% on notes");
+});
+
+test("Switch to a branch only on GitHub: the tip of GitHub's draft offers Switch to draft, which makes a local draft that tracks it, and the editor accepts edits", async ({
+	page,
+	github,
+	server,
+}) => {
+	await open(page);
+	pushDraft(github);
+	const p = await openPanel(page);
+	await expect(history(page)).toContainText("Draft title");
+	await history(page)
+		.getByRole("button", { name: /Draft title/ })
+		.click();
+	await p.getByRole("button", { name: "Switch to draft" }).click();
+	await expect(topbar(page).getByText("on branch draft")).toBeVisible();
+	expect(
+		git(server.paper, "rev-parse", "--abbrev-ref", "draft@{upstream}"),
+	).toBe("origin/draft");
+	await expect.poll(() => editorText(page)).toContain("\\title{Draft Title}");
+	await typeAtStart(page, "% on draft\n");
+	expect(onDisk(server)).toContain("% on draft");
+});
+
 test("Branch age does not lock editing: an old branch, and a branch Get latest advanced, stay editable", async ({
 	page,
 	github,

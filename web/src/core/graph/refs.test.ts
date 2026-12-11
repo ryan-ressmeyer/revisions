@@ -56,10 +56,10 @@ test("branch choices merge local and origin branches and ignore other remotes", 
 });
 
 test("a commit's branches to pick or switch to: other than the current one, in chip order, with a GitHub branch only when this computer lacks it", () => {
-	const here = new Set(["main", "notes", "draft"]);
-	expect(
-		tipBranches(
-			[
+	const commits = [
+		{
+			sha: "A",
+			refs: [
 				"HEAD",
 				"refs/heads/main",
 				"refs/remotes/origin/main",
@@ -68,11 +68,11 @@ test("a commit's branches to pick or switch to: other than the current one, in c
 				"refs/remotes/origin/draft",
 				"refs/remotes/upstream/main",
 			],
-			"main",
-			here,
-		),
-	).toEqual(["fresh", "notes"]);
-	expect(tipBranches(["HEAD", "refs/heads/main"], null, here)).toEqual([
-		"main",
-	]);
+		},
+		{ sha: "B", refs: ["refs/heads/draft"] },
+		{ sha: "C", refs: [] },
+	];
+	expect(tipBranches(commits, "A", "main")).toEqual(["fresh", "notes"]);
+	expect(tipBranches(commits, "A", null)).toEqual(["fresh", "main", "notes"]);
+	expect(tipBranches(commits, "C", "main")).toEqual([]);
 });

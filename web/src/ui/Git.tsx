@@ -51,7 +51,12 @@ import {
 import type { RepoState } from "../api/repo";
 import { isRun } from "../core/graph/condense";
 import { type GraphLayout, layoutGraph } from "../core/graph/graph";
-import { branchChoices, type RefChip, refChips } from "../core/graph/refs";
+import {
+	branchChoices,
+	type RefChip,
+	refChips,
+	tipBranches,
+} from "../core/graph/refs";
 import { CombineWindow, passagesWord, useCombine } from "./Combine";
 import { DiffView } from "./Diff";
 import { explain, failure, isCode } from "./errors";
@@ -313,6 +318,7 @@ export function GitPanel({
 				"The editor now shows this version, read-only. Click Read-only: earlier version, at the top, to go back or start a branch.",
 		});
 	};
+	const switchBranch = (name: string) => go("switch", switchMove(id, name));
 	/** Opens Combine changes on the files as they are now. */
 	const openCombine = async () => {
 		setProblem(null);
@@ -675,6 +681,12 @@ export function GitPanel({
 							onView={
 								shown === status?.head ? undefined : () => viewVersion(shown)
 							}
+							switches={
+								status && log
+									? tipBranches(log.commits, shown, status.branch)
+									: []
+							}
+							onSwitch={switchBranch}
 						/>
 					) : null}
 				</div>
@@ -1457,12 +1469,17 @@ function CommitView({
 	sha,
 	busy,
 	onView,
+	switches = [],
+	onSwitch,
 }: {
 	id: RepoId;
 	sha: string;
 	busy: boolean;
 	/** Absent for the version already on screen. */
 	onView?: () => void;
+	/** The branches other than the current one whose latest commit this is. */
+	switches?: string[];
+	onSwitch?: (branch: string) => void;
 }) {
 	const [detail, setDetail] = useState<CommitDetail | null>(null);
 	const [error, setError] = useState("");
@@ -1500,16 +1517,30 @@ function CommitView({
 				{detail.authorName} · <When iso={detail.date} /> ·{" "}
 				<code title={detail.sha}>{detail.sha.slice(0, 7)}</code>
 			</p>
-			{onView && (
+			{(onView || switches.length > 0) && (
 				<div className="row commit-view">
-					<button
-						type="button"
-						onClick={onView}
-						disabled={busy}
-						title="Show the manuscript as it was at this commit, read-only (git switch --detach)"
-					>
-						View this version
-					</button>
+					{switches.map((b) => (
+						<button
+							key={b}
+							type="button"
+							className="primary"
+							onClick={() => onSwitch?.(b)}
+							disabled={busy}
+							title={`Edit branch ${b}, whose latest commit this is (git switch)`}
+						>
+							Switch to {b}
+						</button>
+					))}
+					{onView && (
+						<button
+							type="button"
+							onClick={onView}
+							disabled={busy}
+							title="Show the manuscript as it was at this commit, read-only (git switch --detach)"
+						>
+							View this version
+						</button>
+					)}
 				</div>
 			)}
 			<DiffView diff={detail.diff} />
@@ -1677,15 +1708,7 @@ function BranchDialog({
 							<button
 								type="button"
 								disabled={busy}
-								onClick={() =>
-									run(() =>
-										runMove(id, {
-											label: `Switch to branch ${b.name}`,
-											run: () => gitCheckout(id, b.name),
-											done: (s) => `You are now on branch ${s.branch}.`,
-										}),
-									)
-								}
+								onClick={() => run(() => runMove(id, switchMove(id, b.name)))}
 								aria-label={`Switch to ${b.name}`}
 							>
 								Switch
@@ -2383,6 +2406,14 @@ export class Unclean extends Error {
 		super(move.label);
 	}
 }
+
+/** Switching to branch `name`. One only on GitHub becomes a branch on this
+ * computer that tracks it. */
+export const switchMove = (id: RepoId, name: string): Move<GitStatus> => ({
+	label: `Switch to branch ${name}`,
+	run: () => gitCheckout(id, name),
+	done: (s) => `You are now on branch ${s.branch}.`,
+});
 
 /**
  * Runs `move` on clone `id`. The server decides whether the copy is clean:
