@@ -646,12 +646,17 @@ func (m mergeSides) fingerprint() string {
 
 // sidesOf names the merge of branch into the current branch (direction
 // "into") or of the current branch into branch ("from"), or answers with why
-// it cannot. branch is the local branch of that name, else origin's.
-func sidesOf(w http.ResponseWriter, r *http.Request, dir string, st gitx.Status, branch, direction string) (mergeSides, bool) {
+// it cannot. branch is the local branch of that name, else origin's. A commit
+// on branch, only "into", stops the merge there; the source keeps branch's
+// name.
+func sidesOf(w http.ResponseWriter, r *http.Request, dir string, st gitx.Status, branch, direction, commit string) (mergeSides, bool) {
 	ctx := r.Context()
 	switch {
 	case direction != "into" && direction != "from":
 		badRequest(w, `The direction is "into" or "from".`)
+		return mergeSides{}, false
+	case commit != "" && direction != "into":
+		badRequest(w, "Only a merge into the current branch can stop at an earlier commit.")
 		return mergeSides{}, false
 	case gitx.CheckBranchName(ctx, dir, branch) != nil:
 		writeError(w, http.StatusBadRequest, "bad_branch", "That is not a valid branch name.")
@@ -674,6 +679,22 @@ func sidesOf(w http.ResponseWriter, r *http.Request, dir string, st gitx.Status,
 		return mergeSides{}, false
 	case direction == "from":
 		return mergeSides{source: st.Branch, target: branch, sourceHead: st.Head, targetHead: head, targetHere: here}, true
+	}
+	if commit != "" {
+		sha, found, err := gitx.Resolve(ctx, dir, commit+"^{commit}")
+		on := false
+		if found {
+			on, err = gitx.IsAncestor(ctx, dir, sha, head)
+		}
+		switch {
+		case err != nil:
+			gitFailed(w, err)
+			return mergeSides{}, false
+		case !on:
+			writeError(w, http.StatusBadRequest, "bad_commit", "That commit is not on "+branch+".")
+			return mergeSides{}, false
+		}
+		head = sha
 	}
 	return mergeSides{source: branch, target: st.Branch, sourceHead: head, targetHead: st.Head, targetHere: true}, true
 }
@@ -698,7 +719,8 @@ func (s *Server) gitMergePreview(w http.ResponseWriter, r *http.Request, id work
 	if !ok {
 		return
 	}
-	m, ok := sidesOf(w, r, dir, st, r.URL.Query().Get("branch"), r.URL.Query().Get("direction"))
+	q := r.URL.Query()
+	m, ok := sidesOf(w, r, dir, st, q.Get("branch"), q.Get("direction"), q.Get("commit"))
 	if !ok {
 		return
 	}
@@ -739,6 +761,7 @@ func (s *Server) gitMergeBranch(w http.ResponseWriter, r *http.Request, id works
 	var body struct {
 		Branch      string `json:"branch"`
 		Direction   string `json:"direction"`
+		Commit      string `json:"commit"`
 		Message     string `json:"message"`
 		Fingerprint string `json:"fingerprint"`
 	}
@@ -763,7 +786,7 @@ func (s *Server) gitMergeBranch(w http.ResponseWriter, r *http.Request, id works
 			dirty(w, st, "You have changes that are not committed. Commit or discard them, then merge.")
 			return false
 		}
-		m, ok := sidesOf(w, r, dir, st, body.Branch, body.Direction)
+		m, ok := sidesOf(w, r, dir, st, body.Branch, body.Direction, body.Commit)
 		if !ok {
 			return false
 		}

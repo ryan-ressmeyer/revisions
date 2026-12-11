@@ -1874,6 +1874,46 @@ func TestNothingToMergeAndMoveForwardOnly(t *testing.T) {
 	}
 }
 
+// Scenario: Merge up to an earlier commit. The source keeps its branch's name,
+// so the conflict blocks and Combine changes still name the branch.
+func TestMergeUpToAnEarlierCommit(t *testing.T) {
+	h := newOpened(t)
+	gitIn(t, h.clone, "switch", "--quiet", "-c", "notes")
+	first := commitIn(t, h.clone, "notes.tex", "my notes\n")
+	notes := commitIn(t, h.clone, "later.tex", "later\n")
+	gitIn(t, h.clone, "switch", "--quiet", "main")
+	main := commitIn(t, h.clone, "main.tex", "edited on main\n")
+	upTo := func(commit, direction string) *httptest.ResponseRecorder {
+		q := url.Values{"branch": {"notes"}, "direction": {direction}, "commit": {commit}}
+		return h.call(t, "GET", testRepo+"/git/merge/preview?"+q.Encode(), nil)
+	}
+	mergeUpTo := func(p mergePreviewBody, commit string) *httptest.ResponseRecorder {
+		return h.call(t, "POST", testRepo+"/git/merge", map[string]string{"branch": "notes", "direction": "into", "commit": commit,
+			"message": "Merge notes up to " + first[:7] + " into main", "fingerprint": p.Fingerprint})
+	}
+
+	wantError(t, upTo(first, "from"), 400, "bad_request")
+	wantError(t, upTo(main, "into"), 400, "bad_commit")
+	wantError(t, upTo("nowhere", "into"), 400, "bad_commit")
+	p := ok[mergePreviewBody](t, upTo(first, "into"))
+	if p.Source != "notes" || p.SourceHead != first || p.TargetHead != main || p.Outcome != "merge" || p.Commits != 1 || len(p.Files) != 1 || p.Files[0].Path != "notes.tex" {
+		t.Fatalf("preview: %+v", p)
+	}
+	wantError(t, mergeUpTo(p, main), 400, "bad_commit")
+	// The target moved after the preview.
+	moved := commitIn(t, h.clone, "main.tex", "edited again\n")
+	wantError(t, mergeUpTo(p, first), 409, "changed")
+
+	p = ok[mergePreviewBody](t, upTo(first, "into"))
+	ok[statusBody](t, mergeUpTo(p, first))
+	if got := gitIn(t, h.clone, "log", "-1", "--format=%P %s"); got != moved+" "+first+" Merge notes up to "+first[:7]+" into main" {
+		t.Fatalf("merge commit: %q", got)
+	}
+	if _, later := tree(t, h.clone)["later.tex"]; later || gitIn(t, h.clone, "rev-parse", "notes") != notes {
+		t.Fatal("the merge went past the commit or moved notes")
+	}
+}
+
 // Scenario: Merge into a branch only on GitHub.
 func TestMergeIntoABranchOnlyOnGitHub(t *testing.T) {
 	h := newOpened(t)
