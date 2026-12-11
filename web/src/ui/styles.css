@@ -2497,6 +2497,51 @@ dialog.wide {
 	color: var(--diff-del-text);
 }
 
+/* The Merge window: the graph picks a branch, and the preview follows. */
+.merge-graph {
+	max-height: 18rem;
+	border: 1px solid var(--border);
+	border-radius: 6px;
+	margin: 0.5rem 0 0.75rem;
+}
+
+.graph-row.run .graph-subject {
+	font-style: italic;
+	color: var(--muted);
+}
+
+.graph-row.moving {
+	background: var(--diff-add-bg);
+}
+
+.graph-row.dim,
+.graph-lines .dim {
+	opacity: 0.4;
+}
+
+.merge-pick {
+	flex: none;
+	display: inline-flex;
+	align-items: center;
+	gap: 0.3rem;
+}
+
+button.chip {
+	cursor: pointer;
+}
+
+button.chip[aria-pressed="true"] {
+	outline: 2px solid var(--accent);
+	outline-offset: 1px;
+}
+
+.merge-arrow {
+	font-size: 0.8rem;
+	font-weight: 600;
+	color: var(--accent);
+	white-space: nowrap;
+}
+
 /* The review window: about tablet width, with the title fixed and the
    changes scrolling beneath it. */
 dialog.review {

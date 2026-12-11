@@ -1105,6 +1105,278 @@ test("Save mine on a new branch, Suggested name taken: offered in the banner and
 	expect(git(bare(github), "for-each-ref")).toBe(onGitHub);
 });
 
+const mergeWindow = (page: Page) =>
+	page.getByRole("dialog", { name: "Merge branches" });
+/** A branch's chip on the Merge window's graph, which picks it. */
+const pick = (w: Locator, name: string) =>
+	w.getByRole("list", { name: "History" }).getByRole("button", {
+		name,
+		exact: true,
+	});
+
+/** Writes `text` as `path` in the copy at `dir` and commits it on the
+ * current branch. */
+function commitFile(dir: string, subject: string, path: string, text: string) {
+	writeFileSync(join(dir, path), text);
+	git(dir, "add", path);
+	git(dir, "commit", "--quiet", "-m", subject);
+	return git(dir, "rev-parse", "HEAD");
+}
+
+test("Merge a branch into this one, Condensed graph, Edit the merge description: Merge… sits after Branch…, the graph runs the commits every branch has into one row, picking notes previews the file it adds as changing cleanly with its diff, and the edited description is the merge commit's on main, with nothing sent", async ({
+	page,
+	github,
+	server,
+}) => {
+	await open(page);
+	const dir = server.paper;
+	commitFile(dir, "Earlier one", "one.tex", "% one\n");
+	commitFile(dir, "Earlier two", "two.tex", "% two\n");
+	git(dir, "switch", "--quiet", "-c", "notes");
+	const notes = commitFile(dir, "My notes", "notes.tex", "% my notes\n");
+	git(dir, "switch", "--quiet", "main");
+	const main = commitFile(dir, "Main edit", "two.tex", "% two, edited\n");
+	const sent = git(bare(github), "for-each-ref");
+	const p = await openPanel(page);
+	await expect(history(page)).toContainText("Main edit");
+	const actions = await p.locator(".git-actions > button").allTextContents();
+	expect(actions.indexOf("Merge…")).toBe(actions.indexOf("Branch…") + 1);
+	expect(actions.indexOf("Pull request…")).toBe(actions.indexOf("Merge…") + 1);
+
+	await p.getByRole("button", { name: "Merge…" }).click();
+	const w = mergeWindow(page);
+	await expect(
+		w.getByRole("radio", { name: "Merge another branch into main" }),
+	).toBeChecked();
+	await expect(
+		w.getByRole("radio", { name: "Merge main into another branch" }),
+	).not.toBeChecked();
+	const rows = w.getByRole("list", { name: "History" }).getByRole("listitem");
+	for (const shown of [
+		"My notes", // only on notes
+		"Main edit", // main's tip
+		"Earlier two", // where notes leaves main
+		"1 earlier commit", // Earlier one, which every branch has
+		"Initial manuscript", // GitHub's main
+	])
+		await expect(rows.filter({ hasText: shown })).toHaveCount(1);
+	await expect(rows.filter({ hasText: "Earlier one" })).toHaveCount(0);
+	await expect(pick(w, "main")).toHaveCount(0);
+
+	await pick(w, "notes").click();
+	await expect(pick(w, "notes")).toHaveAttribute("aria-pressed", "true");
+	await expect(w).toContainText("1 file changes.");
+	const files = w.getByRole("list", { name: "Files the merge changes" });
+	await expect(files.getByRole("listitem")).toHaveText([
+		/notes\.tex.*changes cleanly/,
+	]);
+	await files.getByRole("button", { name: "notes.tex" }).click();
+	await expect(w.locator(".diff-add")).toContainText("% my notes");
+	await expect(w).not.toContainText("You'll be switched");
+	await expect(description(w)).toHaveText("Merge notes into main");
+	await w.getByRole("button", { name: "Edit", exact: true }).click();
+	await w
+		.getByRole("textbox", { name: "Description" })
+		.fill("Bring my notes in");
+	await w.getByRole("button", { name: "Save", exact: true }).click();
+	await expect(description(w)).toHaveText("Bring my notes in");
+	expect(git(dir, "rev-parse", "HEAD")).toBe(main);
+
+	await w.getByRole("button", { name: "Merge", exact: true }).click();
+	await expect(w).toBeHidden();
+	await expect(p.getByRole("status")).toContainText(
+		"notes was merged into main. Nothing was sent.",
+	);
+	expect(git(dir, "log", "-1", "--format=%P %s")).toBe(
+		`${main} ${notes} Bring my notes in`,
+	);
+	expect(git(dir, "branch", "--show-current")).toBe("main");
+	expect(git(bare(github), "for-each-ref")).toBe(sent);
+});
+
+test("Merge this branch into another, Preview a conflict, Merge with a conflict, Undo a merge into another branch, Target behind GitHub: from notes into main the preview counts a passage that combines and one that needs a choice, shows the diff, says I'll be switched and to get the latest first, and changes nothing; Combine changes then names both sides by branch, and closing it undoes the merge on main", async ({
+	page,
+	github,
+	server,
+}) => {
+	await open(page);
+	const dir = server.paper;
+	const other = coauthor(github);
+	other.put("Ada's appendix", "appendix.tex", "% appendix\n");
+	other.remove();
+	const edit = (subject: string, title: string, from: string, to: string) =>
+		commitFile(
+			dir,
+			subject,
+			"main.tex",
+			readFileSync(join(dir, "main.tex"), "utf8")
+				.replace(TITLE, `\\title{${title}}`)
+				.replace(from, to),
+		);
+	git(dir, "switch", "--quiet", "-c", "notes");
+	edit("My notes", "My Title", "they drift and make", "they wander and make");
+	git(dir, "switch", "--quiet", "main");
+	const main = edit("Main edit", "Main Title", "never still", "seldom still");
+	git(dir, "switch", "--quiet", "notes");
+	await expect(topbar(page).getByText("on branch notes")).toBeVisible();
+	const p = await openPanel(page);
+	await expect(p).toContainText("Checked GitHub");
+
+	await p.getByRole("button", { name: "Merge…" }).click();
+	const w = mergeWindow(page);
+	await w
+		.getByRole("radio", { name: "Merge notes into another branch" })
+		.check();
+	await pick(w, "main").click();
+	await expect(w).toContainText(
+		"1 file changes. 1 passage combines automatically, and 1 needs a choice.",
+	);
+	const files = w.getByRole("list", { name: "Files the merge changes" });
+	await expect(files).toContainText("1 passage combines, 1 needs a choice");
+	await files.getByRole("button", { name: "main.tex" }).click();
+	await expect(w.locator(".diff-add")).toContainText([
+		"<<<<<<< main",
+		"\\title{My Title}",
+		">>>>>>> notes",
+		"The eyes are seldom still. Even during steady fixation they wander and make",
+	]);
+	await expect(w).toContainText("You'll be switched to main.");
+	await expect(w).toContainText(
+		"GitHub has 1 commit on main that this computer lacks. Use Get latest on main before sending.",
+	);
+	expect(git(dir, "branch", "--show-current")).toBe("notes");
+	expect(git(dir, "status", "--porcelain")).toBe("");
+
+	await w.getByRole("button", { name: "Merge", exact: true }).click();
+	const c = combineWindow(page);
+	await expect(c).toContainText("from notes");
+	await expect(c).not.toContainText("GitHub");
+	await expect(description(c)).toHaveText("Merge notes into main");
+	const card = passage(c, 1);
+	await expect(card.getByRole("textbox")).toHaveValue(
+		"<<<<<<< main\n\\title{Main Title}\n=======\n\\title{My Title}\n>>>>>>> notes\n",
+	);
+	await expect(card.locator("label")).toHaveText([
+		"Unresolved",
+		"main",
+		"notes",
+		"Both",
+	]);
+	await expect(passage(c, 2).locator("label")).toHaveText([
+		"Auto-merged",
+		"main",
+		"notes",
+	]);
+	await expect(c.getByRole("button", { name: SAVE_MINE })).toHaveCount(0);
+	expect(git(dir, "branch", "--show-current")).toBe("main");
+
+	// The banner names the branches too, and Merge… waits for this merge.
+	await card.getByRole("button", { name: "Edit in the editor" }).click();
+	await expect(c).toBeHidden();
+	const banner = mergeBanner(page);
+	await expect(banner).toContainText("main and notes change the same words");
+	await expect(banner).not.toContainText("GitHub");
+	await expect(banner.getByRole("button", { name: SAVE_MINE })).toHaveCount(0);
+	await expect(p.getByRole("button", { name: "Merge…" })).toBeDisabled();
+	await banner.getByRole("button", { name: "Combine changes…" }).click();
+	await c.getByRole("button", { name: "Close and undo this merge" }).click();
+	await expect(c).toBeHidden();
+	await expect(banner).toBeHidden();
+	expect(git(dir, "branch", "--show-current")).toBe("main");
+	expect(git(dir, "rev-parse", "HEAD")).toBe(main);
+	expect(git(dir, "status", "--porcelain")).toBe("");
+});
+
+test("Nothing to merge, Move forward only, Changed since the preview: a branch main already has offers no Merge, a branch only ahead moves main forward with no merge commit, and one that moved after the preview is not merged until the refreshed preview is confirmed", async ({
+	page,
+	server,
+}) => {
+	await open(page);
+	const dir = server.paper;
+	git(dir, "branch", "old");
+	git(dir, "switch", "--quiet", "-c", "ahead");
+	commitFile(dir, "Ahead", "ahead.tex", "% ahead\n");
+	git(dir, "switch", "--quiet", "main");
+	const main = git(dir, "rev-parse", "HEAD");
+	const p = await openPanel(page);
+	await p.getByRole("button", { name: "Merge…" }).click();
+	const w = mergeWindow(page);
+	const merge = w.getByRole("button", { name: "Merge", exact: true });
+	await pick(w, "old").click();
+	await expect(w).toContainText(
+		"main already has everything on old. Nothing to merge.",
+	);
+	await expect(merge).toBeDisabled();
+
+	await pick(w, "ahead").click();
+	await expect(w).toContainText(
+		"main moves forward to include 1 commit. No merge commit.",
+	);
+	const later = git(
+		dir,
+		"commit-tree",
+		git(dir, "rev-parse", "ahead^{tree}"),
+		"-p",
+		"ahead",
+		"-m",
+		"Later",
+	);
+	git(dir, "update-ref", "refs/heads/ahead", later);
+	await merge.click();
+	await expect(w.getByRole("alert")).toContainText(
+		"A branch changed after the preview, so nothing was merged.",
+	);
+	await expect(w).toContainText(
+		"main moves forward to include 2 commits. No merge commit.",
+	);
+	expect(git(dir, "rev-parse", "HEAD")).toBe(main);
+
+	await merge.click();
+	await expect(w).toBeHidden();
+	expect(git(dir, "rev-parse", "HEAD")).toBe(later);
+	expect(git(dir, "branch", "--show-current")).toBe("main");
+});
+
+test("Merge into a branch only on GitHub, Merge with uncommitted changes: Merge brings up the move prompt, and after Commit in it main is merged into a new local draft that tracks GitHub's, with nothing sent", async ({
+	page,
+	github,
+	server,
+}) => {
+	await open(page);
+	pushDraft(github);
+	const dir = server.paper;
+	commitFile(dir, "My appendix", "appendix.tex", "% appendix\n");
+	const p = await openPanel(page);
+	await expect(p).toContainText("Checked GitHub");
+	await typeAtStart(page, "% unfinished\n");
+	await p.getByRole("button", { name: "Merge…" }).click();
+	const w = mergeWindow(page);
+	await w
+		.getByRole("radio", { name: "Merge main into another branch" })
+		.check();
+	await pick(w, "draft").click();
+	await expect(w).toContainText("You'll be switched to draft.");
+	const sent = git(bare(github), "for-each-ref");
+
+	await w.getByRole("button", { name: "Merge", exact: true }).click();
+	const dialog = prompt(page, "Merge main into draft");
+	await dialog.getByLabel("Describe your changes").fill("Keep my line");
+	await dialog.getByRole("button", { name: "Commit", exact: true }).click();
+	await expect(dialog).toBeHidden();
+	await expect(topbar(page).getByText("on branch draft")).toBeVisible();
+	expect(git(dir, "rev-parse", "--abbrev-ref", "draft@{upstream}")).toBe(
+		"origin/draft",
+	);
+	expect(git(dir, "log", "-1", "--format=%s")).toBe("Merge main into draft");
+	expect(git(dir, "log", "-1", "--format=%P").split(" ")[1]).toBe(
+		git(dir, "rev-parse", "main"),
+	);
+	expect(git(dir, "log", "-1", "--format=%s", "main")).toBe("Keep my line");
+	await expect.poll(() => editorText(page)).toContain("% unfinished");
+	await expect.poll(() => editorText(page)).toContain("\\title{Draft Title}");
+	expect(git(bare(github), "for-each-ref")).toBe(sent);
+});
+
 test("Branch removed on GitHub: Get latest explains it and Send puts it back", async ({
 	page,
 	github,
@@ -1387,6 +1659,8 @@ async function viewFirst(page: Page) {
 		.click();
 	await p.getByRole("button", { name: "View this version" }).click();
 	await expect(readOnly(page)).toBeVisible();
+	// There is no branch to merge into or from.
+	await expect(p.getByRole("button", { name: "Merge…" })).toBeDisabled();
 }
 
 /** Types at the start of the open file and checks that nothing changed. */
@@ -2123,6 +2397,8 @@ test.describe("local-only project", () => {
 		).toBeVisible();
 		for (const name of [/Get latest/, /^Send/, "Pull request…", "Force-push…"])
 			await expect(p.getByRole("button", { name })).toHaveCount(0);
+		// Merging branches happens on this computer alone.
+		await expect(p.getByRole("button", { name: "Merge…" })).toBeEnabled();
 		await expect(p.getByText(/Checked GitHub|write access/)).toHaveCount(0);
 
 		const other = coauthor(github);

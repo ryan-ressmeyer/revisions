@@ -293,6 +293,10 @@ export function CombineWindow({
 	const authors = merge?.authors.length
 		? new Intl.ListFormat("en", { type: "conjunction" }).format(merge.authors)
 		: "your co-authors";
+	const branches = merge?.branchMerge ?? null;
+	const sides: Sides = branches
+		? { mine: branches.into, theirs: branches.from, branches: true }
+		: { mine: "Mine", theirs: "GitHub's", branches: false };
 	/** Closing undoes the merge, after asking when a choice would be lost. */
 	const close = async () => {
 		await combine.settle();
@@ -313,8 +317,9 @@ export function CombineWindow({
 					✕
 				</button>
 				<p className="combine-head">
-					Your changes and those of {authors}, from GitHub, meet in the passages
-					below.{" "}
+					{branches
+						? `The changes on ${branches.into} and those from ${branches.from} meet in the passages below.`
+						: `Your changes and those of ${authors}, from GitHub, meet in the passages below.`}{" "}
 					{left !== null && (
 						<b>
 							{left === 0
@@ -334,12 +339,12 @@ export function CombineWindow({
 						title={
 							left
 								? "Choose in every passage that needs a choice first"
-								: "Finish combining local changes with GitHub latest (git commit)"
+								: "Finish the merge (git commit)"
 						}
 					>
 						{busy && <Spinner />}Commit
 					</button>
-					{!local && (
+					{!local && !branches && (
 						<button
 							type="button"
 							onClick={onUseGitHub}
@@ -376,6 +381,7 @@ export function CombineWindow({
 										path={v.file.path}
 										label={`Passage ${i + 1} in ${v.file.path}`}
 										passage={p}
+										sides={sides}
 										text={v.text}
 										place={v.places[i] ?? null}
 										onWrite={(text, typing) =>
@@ -409,10 +415,19 @@ export function CombineWindow({
 	);
 }
 
+/** What the cards call the two sides: Mine and GitHub's after Get latest,
+ * and the current branch and the other one after Merge…. */
+interface Sides {
+	mine: string;
+	theirs: string;
+	branches: boolean;
+}
+
 function Card({
 	path,
 	label,
 	passage: p,
+	sides,
 	text,
 	place,
 	onWrite,
@@ -421,6 +436,7 @@ function Card({
 	path: string;
 	label: string;
 	passage: Passage;
+	sides: Sides;
 	/** The whole file as it is now. */
 	text: string;
 	place: Place;
@@ -455,6 +471,7 @@ function Card({
 		<Combined
 			label={label}
 			passage={p}
+			sides={sides}
 			current={current}
 			onWrite={onWrite}
 			onEdit={edit}
@@ -463,6 +480,7 @@ function Card({
 		<Choice
 			label={label}
 			passage={p}
+			sides={sides}
 			current={current}
 			onWrite={onWrite}
 			onEdit={edit}
@@ -473,6 +491,7 @@ function Card({
 interface CardProps {
 	label: string;
 	passage: Passage;
+	sides: Sides;
 	/** The passage's text in the file now. */
 	current: string;
 	onWrite: (text: string, typing?: boolean) => void;
@@ -531,22 +550,37 @@ function Versions({
 		<fieldset className="segmented">
 			<legend className="visually-hidden">Version of the passage</legend>
 			{options.map(([label, text], i) => (
-				<label key={label} className="version">
+				<label
+					key={label}
+					className="version"
+					// A long branch name is shortened, and given here in full.
+					title={label.length > SHORT ? label : undefined}
+				>
 					<input
 						type="radio"
 						name={name}
 						checked={i === selected}
 						onChange={() => onChoose(text)}
 					/>
-					{label}
+					{label.length > SHORT ? `${label.slice(0, SHORT - 1)}…` : label}
 				</label>
 			))}
 		</fieldset>
 	);
 }
 
+/** The longest option name shown whole. */
+const SHORT = 24;
+
 /** A passage whose edits all combined. */
-function Combined({ label, passage: p, current, onWrite, onEdit }: CardProps) {
+function Combined({
+	label,
+	passage: p,
+	sides,
+	current,
+	onWrite,
+	onEdit,
+}: CardProps) {
 	const marks = useMemo(() => {
 		const { lines, mine, theirs } = sideMarks(p);
 		const ranges: { from: number; to: number; className: string }[] = [];
@@ -563,8 +597,8 @@ function Combined({ label, passage: p, current, onWrite, onEdit }: CardProps) {
 	const { shown, choose, options } = useVersions(
 		[
 			["Auto-merged", p.merged],
-			["Mine", p.ours],
-			["GitHub's", p.theirs],
+			[sides.mine, p.ours],
+			[sides.theirs, p.theirs],
 		],
 		current,
 		onWrite,
@@ -573,26 +607,38 @@ function Combined({ label, passage: p, current, onWrite, onEdit }: CardProps) {
 		shown === p.merged
 			? "Auto-merged"
 			: shown === p.ours
-				? "Your version"
+				? sides.branches
+					? `The version on ${sides.mine}`
+					: "Your version"
 				: shown === p.theirs
-					? "GitHub's version"
+					? sides.branches
+						? `The version on ${sides.theirs}`
+						: "GitHub's version"
 					: "Changed";
 	return (
 		<section aria-label={label} className="combine-card">
 			<p className="combine-state">
 				{state}
 				{shown === p.merged &&
-					": your edits and GitHub's touch different words, so both are kept."}
+					(sides.branches
+						? `: the edits on ${sides.mine} and on ${sides.theirs} touch different words, so both are kept.`
+						: ": your edits and GitHub's touch different words, so both are kept.")}
 			</p>
 			<pre className="combine-text">
 				{shown === p.merged ? marked(shown, marks) : shown}
 			</pre>
-			{shown === p.merged && (
-				<p className="help">
-					Marked: <span className="by-mine">your edits</span> and{" "}
-					<span className="by-theirs">GitHub's</span>.
-				</p>
-			)}
+			{shown === p.merged &&
+				(sides.branches ? (
+					<p className="help">
+						Marked: edits on <span className="by-mine">{sides.mine}</span> and
+						on <span className="by-theirs">{sides.theirs}</span>.
+					</p>
+				) : (
+					<p className="help">
+						Marked: <span className="by-mine">your edits</span> and{" "}
+						<span className="by-theirs">GitHub's</span>.
+					</p>
+				))}
 			<div className="row">
 				<Versions options={options} shown={shown} onChoose={choose} />
 				<span className="spacer" />
@@ -605,7 +651,14 @@ function Combined({ label, passage: p, current, onWrite, onEdit }: CardProps) {
 }
 
 /** A passage where both sides changed the same words. */
-function Choice({ label, passage: p, current, onWrite, onEdit }: CardProps) {
+function Choice({
+	label,
+	passage: p,
+	sides,
+	current,
+	onWrite,
+	onEdit,
+}: CardProps) {
 	const {
 		shown: box,
 		choose,
@@ -613,8 +666,8 @@ function Choice({ label, passage: p, current, onWrite, onEdit }: CardProps) {
 	} = useVersions(
 		[
 			["Unresolved", p.merged],
-			["Mine", p.yours],
-			["GitHub's", p.github],
+			[sides.mine, p.yours],
+			[sides.theirs, p.github],
 			["Both", keepBoth(p)],
 		],
 		current,
@@ -630,14 +683,27 @@ function Choice({ label, passage: p, current, onWrite, onEdit }: CardProps) {
 				{needsChoice(box) ? "Needs a choice" : "Resolved"}
 			</p>
 			<p className="help">
-				You and GitHub changed the same words here. The text between{" "}
-				<code>&lt;&lt;&lt;&lt;&lt;&lt;&lt; Yours</code> and <code>=======</code>{" "}
-				is yours; the text between <code>=======</code> and{" "}
-				<code>&gt;&gt;&gt;&gt;&gt;&gt;&gt; GitHub's</code> is GitHub's. Each
-				already has the other side's edits that did not overlap, and the words
-				that differ are marked. Choose a version below, or edit the box to hold
-				the text you want and delete the three marker lines. Every change is
-				saved to the file, and Your edit keeps what you typed.
+				{sides.branches ? (
+					<>
+						{sides.mine} and {sides.theirs} changed the same words here. The
+						text between <code>&lt;&lt;&lt;&lt;&lt;&lt;&lt; {sides.mine}</code>{" "}
+						and <code>=======</code> is the version on {sides.mine}; the text
+						between <code>=======</code> and{" "}
+						<code>&gt;&gt;&gt;&gt;&gt;&gt;&gt; {sides.theirs}</code> is the
+						version on {sides.theirs}.
+					</>
+				) : (
+					<>
+						You and GitHub changed the same words here. The text between{" "}
+						<code>&lt;&lt;&lt;&lt;&lt;&lt;&lt; Yours</code> and{" "}
+						<code>=======</code> is yours; the text between <code>=======</code>{" "}
+						and <code>&gt;&gt;&gt;&gt;&gt;&gt;&gt; GitHub's</code> is GitHub's.
+					</>
+				)}{" "}
+				Each already has the other side's edits that did not overlap, and the
+				words that differ are marked. Choose a version below, or edit the box to
+				hold the text you want and delete the three marker lines. Every change
+				is saved to the file, and Your edit keeps what you typed.
 			</p>
 			<div className="combine-box">
 				<div className="combine-backdrop" aria-hidden="true">

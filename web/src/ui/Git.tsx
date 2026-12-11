@@ -42,16 +42,20 @@ import {
 	gitStatus,
 	gitUseGitHub,
 	gitViewVersion,
+	type MergeInfo,
+	type MergePreview,
 	type PullRequest,
 	type PullStep,
 	type SetAsideStep,
 } from "../api/git";
 import type { RepoState } from "../api/repo";
-import { layoutGraph } from "../core/graph/graph";
+import { isRun } from "../core/graph/condense";
+import { type GraphLayout, layoutGraph } from "../core/graph/graph";
 import { branchChoices, type RefChip, refChips } from "../core/graph/refs";
 import { CombineWindow, passagesWord, useCombine } from "./Combine";
 import { DiffView } from "./Diff";
 import { explain, failure, isCode } from "./errors";
+import { MergeDialog } from "./Merge";
 
 export const statusWords: Record<FileStatus["status"], string> = {
 	modified: "changed",
@@ -96,7 +100,7 @@ interface Log {
 	pulls: PullRequest[];
 }
 
-type DialogName = "branch" | "pull" | "force" | "discard" | "github";
+type DialogName = "branch" | "merge" | "pull" | "force" | "discard" | "github";
 
 /** The page's last check for changes on GitHub. */
 export interface GitHubCheck {
@@ -157,9 +161,12 @@ export function GitPanel({
 		state?.hashes,
 	);
 	const heading = useRef<HTMLHeadingElement>(null);
+	/** A merge Merge… started, whose sides are branches. */
+	const branches = combine.merge?.branchMerge ?? null;
+	const mergeMessage = branches?.message ?? MERGE_MESSAGE;
 	useEffect(() => {
-		if (status?.merging) setMessage((m) => m || MERGE_MESSAGE);
-	}, [status?.merging]);
+		if (status?.merging && combine.merge) setMessage((m) => m || mergeMessage);
+	}, [status?.merging, combine.merge, mergeMessage]);
 
 	const refresh = useCallback(async () => {
 		try {
@@ -326,8 +333,29 @@ export function GitPanel({
 		act(
 			"abort",
 			() => gitMergeAbort(id),
-			() => "The merge was undone. Your copy is as it was before Get latest.",
+			() => {
+				// The description was the merge's.
+				setMessage("");
+				return branches
+					? `The merge was undone. Branch ${branches.into} is as it was before the merge.`
+					: "The merge was undone. Your copy is as it was before Get latest.";
+			},
 		);
+	/** After Merge…: a conflict opens Combine changes with the description. */
+	const merged = (s: GitStatus, p: MergePreview, description: string) => {
+		setStatus(s);
+		if (s.merging) {
+			setMessage(description);
+			setCombining(true);
+			after();
+			return "";
+		}
+		return `${p.target === status?.branch ? "" : `You are now on branch ${p.target}. `}${
+			p.outcome === "forward"
+				? `Branch ${p.target} moved forward to include ${p.source}.`
+				: `${p.source} was merged into ${p.target}.`
+		} Nothing was sent.`;
+	};
 	/** Removes a finished branch from this computer, never from GitHub. The
 	 * current one is left for the default branch first. */
 	const removeFinished = (f: FinishedBranch) => {
@@ -471,6 +499,18 @@ export function GitPanel({
 				>
 					Branch…
 				</button>
+				<button
+					type="button"
+					onClick={() => openDialog("merge")}
+					disabled={!status || !!busy || detached || status.merging}
+					title={
+						status?.merging
+							? "Finish or undo the merge in progress first"
+							: "Bring one branch's work into another on this computer (git merge)"
+					}
+				>
+					Merge…
+				</button>
 				{canPush && (
 					<button
 						type="button"
@@ -543,9 +583,12 @@ export function GitPanel({
 				<MergeBanner
 					left={combine.left}
 					busy={!!busy}
+					branches={branches}
 					onCombine={openCombine}
 					onAbort={abortMerge}
-					onUseGitHub={local ? undefined : () => openDialog("github")}
+					onUseGitHub={
+						local || branches ? undefined : () => openDialog("github")
+					}
 				/>
 			)}
 			{problem && (
@@ -652,7 +695,7 @@ export function GitPanel({
 					}
 					onCommit={async () => {
 						await combine.settle();
-						if (await commit(message.trim() || MERGE_MESSAGE))
+						if (await commit(message.trim() || mergeMessage))
 							setCombining(false);
 					}}
 					onAbort={() => leaveCombine(abortMerge)}
@@ -700,6 +743,22 @@ export function GitPanel({
 						)}
 					</div>
 				</Modal>
+			)}
+			{dialog === "merge" && status?.branch && log && (
+				<MergeDialog
+					id={id}
+					branch={status.branch}
+					commits={log.commits}
+					local={local}
+					flush={flush}
+					onAuthLost={onAuthLost}
+					onMerged={merged}
+					onUnclean={(u) => {
+						setDialog(null);
+						setUnclean(u);
+					}}
+					onClose={closeDialog}
+				/>
 			)}
 			{dialog === "branch" && status && log && (
 				<BranchDialog
@@ -846,7 +905,7 @@ const CLOUD =
 	"M4.5 12.5h7a3 3 0 0 0 .3-6A4 4 0 0 0 4 7.2a2.7 2.7 0 0 0 .5 5.3z";
 
 /** Marks a branch that is on GitHub. */
-const Cloud = () => (
+export const Cloud = () => (
 	<svg className="icon" viewBox="0 0 16 16" aria-hidden="true">
 		<path d={CLOUD} />
 	</svg>
@@ -958,6 +1017,7 @@ export function LockedText({
 function MergeBanner({
 	left,
 	busy,
+	branches,
 	onCombine,
 	onAbort,
 	onUseGitHub,
@@ -965,26 +1025,35 @@ function MergeBanner({
 	/** Passages that still need a choice; null until known. */
 	left: number | null;
 	busy: boolean;
+	/** For a merge Merge… started; null after Get latest. */
+	branches: MergeInfo["branchMerge"];
 	onCombine: () => void;
 	onAbort: () => void;
-	/** Absent in a local-only project, which has no Get latest. */
+	/** Absent in a local-only project, which has no Get latest, and for a
+	 * merge between branches. */
 	onUseGitHub?: () => void;
 }) {
+	const sides = branches
+		? `${branches.into} and ${branches.from}`
+		: "your changes and the latest from GitHub";
 	return (
 		<div role="alert" className="banner warn git-merge">
 			<p>
 				{left === null ? (
-					"Your changes and the latest from GitHub are being combined."
+					branches ? (
+						`${branches.from} is being merged into ${branches.into}.`
+					) : (
+						"Your changes and the latest from GitHub are being combined."
+					)
 				) : left > 0 ? (
 					<>
 						<b>{passagesWord(left)}</b> before this merge can be committed:
-						there, your changes and the latest from GitHub change the same
-						words.
+						there, {sides} change the same words.
 					</>
 				) : (
 					<>
-						<b>{passagesWord(left)}.</b> Read how your changes and the latest
-						from GitHub were combined, then commit to finish.
+						<b>{passagesWord(left)}.</b> Read how {sides} were combined, then
+						commit to finish.
 					</>
 				)}
 			</p>
@@ -1013,7 +1082,7 @@ function MergeBanner({
 					className="quiet"
 					onClick={onAbort}
 					disabled={busy}
-					title="Go back to how your copy was before Get latest (git merge --abort)"
+					title={`Go back to how your copy was before ${branches ? "the merge" : "Get latest"} (git merge --abort)`}
 				>
 					Undo this merge
 				</button>
@@ -1035,8 +1104,54 @@ function edgePath(from: number, to: number, row: number): string {
 	return `M${x1} ${y1}C${x1} ${y1 + ROW * 0.6} ${x2} ${y2 - ROW * 0.6} ${x2} ${y2}`;
 }
 
+/** The width of a graph's lines, in CSS pixels. */
+export const graphWidth = (layout: GraphLayout) =>
+	Math.max(1, layout.width) * LANE + PAD;
+
+/**
+ * The lines and dots of a laid-out graph, behind its list of rows. With `lit`,
+ * the other rows' dots and the lines of the other lanes are dimmed.
+ */
+export function GraphLines({
+	layout,
+	lit,
+}: {
+	layout: GraphLayout;
+	lit?: { rows: Set<number>; colors: Set<number> };
+}) {
+	const dim = (yes: boolean) => (lit && !yes ? " dim" : "");
+	return (
+		<svg
+			className="graph-lines"
+			width={graphWidth(layout)}
+			height={layout.rows.length * ROW}
+			aria-hidden="true"
+		>
+			{layout.rows.flatMap((row, i) =>
+				row.edges.map((edge, k) => (
+					<path
+						// biome-ignore lint/suspicious/noArrayIndexKey: geometry is redrawn whole
+						key={`${i}-${k}`}
+						className={`lane-${edge.color % 8}${dim(!!lit?.colors.has(edge.color))}`}
+						d={edgePath(edge.from, edge.to, i)}
+					/>
+				)),
+			)}
+			{layout.rows.map((row, i) => (
+				<circle
+					key={row.sha ?? "uncommitted"}
+					cx={x(row.lane)}
+					cy={y(i)}
+					r={row.sha === null ? 4 : 5}
+					className={`lane-${row.color % 8} ${row.sha === null || isRun(row.sha) ? "uncommitted" : ""}${dim(!!lit?.rows.has(i))}`}
+				/>
+			))}
+		</svg>
+	);
+}
+
 /** `host` is GitHub, or origin for a local-only project. */
-function chipTitle(chip: RefChip, host: string): string {
+export function chipTitle(chip: RefChip, host: string): string {
 	const here = chip.current ? " You are on this branch." : "";
 	if (chip.where === "both")
 		return `Branch ${chip.name}: in sync with ${host}.${here}`;
@@ -1068,7 +1183,7 @@ function Graph({
 		() => new Map(log.commits.map((c) => [c.sha, c])),
 		[log.commits],
 	);
-	const width = Math.max(1, layout.width) * LANE + PAD;
+	const width = graphWidth(layout);
 
 	// Up and Down move between rows, so the list is one tab stop away.
 	const move = (event: KeyboardEvent<HTMLOListElement>) => {
@@ -1095,32 +1210,7 @@ function Graph({
 				className="graph"
 				style={{ "--graph-width": `${width}px` } as CSSProperties}
 			>
-				<svg
-					className="graph-lines"
-					width={width}
-					height={layout.rows.length * ROW}
-					aria-hidden="true"
-				>
-					{layout.rows.flatMap((row, i) =>
-						row.edges.map((edge, k) => (
-							<path
-								// biome-ignore lint/suspicious/noArrayIndexKey: geometry is redrawn whole
-								key={`${i}-${k}`}
-								className={`lane-${edge.color % 8}`}
-								d={edgePath(edge.from, edge.to, i)}
-							/>
-						)),
-					)}
-					{layout.rows.map((row, i) => (
-						<circle
-							key={row.sha ?? "uncommitted"}
-							cx={x(row.lane)}
-							cy={y(i)}
-							r={row.sha === null ? 4 : 5}
-							className={`lane-${row.color % 8} ${row.sha === null ? "uncommitted" : ""}`}
-						/>
-					))}
-				</svg>
+				<GraphLines layout={layout} />
 				<ol aria-label="History" onKeyDown={move}>
 					{layout.rows.map((row) => {
 						const commit = row.sha === null ? null : bySha.get(row.sha);
@@ -1320,8 +1410,8 @@ function ChangesView({
 					/>
 					{status.merging && (
 						<p className="help">
-							Committing finishes combining your work with the latest from
-							GitHub. Revisions refuses while a file still has conflict markers.
+							Committing finishes the merge. Revisions refuses while a file
+							still has conflict markers.
 						</p>
 					)}
 					{!status.permissions.push && !status.authError && !isLocal(id) && (
