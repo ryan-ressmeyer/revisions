@@ -2835,8 +2835,8 @@ pre.command {
 	gap: 0.75rem;
 }
 
-/* A project's top bar: where you are, then what you do, at every width.
-   Long things shrink with an ellipsis instead of adding a row. */
+/* A project's top bar: where you are, then what you do. Long things shrink
+   with an ellipsis before what you do takes a third row. */
 .topbar.two-rows {
 	flex-direction: column;
 	align-items: stretch;
@@ -2866,17 +2866,49 @@ pre.command {
 	flex-shrink: 1;
 }
 
-/* Equal sides keep the panes in the middle of the bar. */
+.bar-row.actions {
+	flex-wrap: wrap;
+}
+
+/* Equal sides keep the panes in the middle of the bar. A side is never
+   narrower than what it holds, so the end takes room from the files' side
+   instead of covering the panes, and wraps onto a row of its own when even
+   that is not enough. */
 .bar-row > .side {
 	flex: 1 1 0;
 	display: flex;
 	align-items: center;
 	gap: 0.75rem;
-	min-width: 0;
+}
+
+/* Keeps the panes in the middle once the end has wrapped.
+   ponytail: 5.5rem is half the panes plus the gap, measured; re-measure if
+   their labels change. */
+.bar-row > .side:not(.end) {
+	max-width: calc(50% - 5.5rem);
 }
 
 .bar-row > .side.end {
 	justify-content: flex-end;
+}
+
+/* The chip asks for no room of its own: it fills what is left, up to its
+   text, so it shortens before the panes move or a row is added. */
+.bar-row .work-chip {
+	width: 0;
+	flex-grow: 1;
+	max-width: max-content;
+}
+
+/* Narrower than this, the end always has a row of its own, where a build
+   may wrap beneath Changes & history.
+   ponytail: 560px sits between the narrowest window where a build fits on
+   one row by itself (~525px) and the widest where the end cannot share a row
+   with the panes (~585px); re-measure if the labels change. */
+@media (max-width: 560px) {
+	.bar-row > .side.end {
+		flex-wrap: wrap;
+	}
 }
 
 .bar-row .side > :not(.work-chip) {
@@ -2885,6 +2917,7 @@ pre.command {
 
 .bar-row .row {
 	flex-wrap: nowrap;
+	white-space: nowrap;
 }
 
 .bar-row .repo > *,

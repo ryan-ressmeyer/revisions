@@ -614,7 +614,7 @@ While signed in, Revisions SHALL fetch from GitHub when a project opens, when Ch
 
 ### Requirement: Where the work stands
 
-With Changes & history closed, the top bar SHALL signal uncommitted changes, unsent commits, commits waiting on GitHub, and a check that could not reach GitHub. The count on Send SHALL be the number of unsent commits [1, Q9]. The top bar SHALL have two rows at every width: where you are (the project, its branch or snapshot, and the main document) above what you do (the files, the panes in the middle of the bar, Changes & history, and the build) [1, Q17]. A chip beside Changes & history SHALL read "Not committed" while there are uncommitted changes, followed by " · " and the counts that apply: "↑N" for N unsent commits and "↓M" for M commits on the current branch's GitHub branch that the branch lacks, as of the last fetch, side by side, as in "Not committed · ↑2 ↓3". ↓ SHALL NOT appear on a snapshot, on a branch never sent, or on a branch removed from GitHub. While the last check could not reach GitHub, the chip SHALL end with a crossed-out cloud, shown even when no other part applies, until a check, Get latest, or Send reaches GitHub. Signed out, the chip SHALL show neither ↓ nor the cloud. The chip's tooltip and the accessible name of Changes & history SHALL say the same in words, including when GitHub was last reached [1, Q17; 8, Q6–Q7].
+With Changes & history closed, the top bar SHALL signal uncommitted changes, unsent commits, commits waiting on GitHub, and a check that could not reach GitHub. The count on Send SHALL be the number of unsent commits [1, Q9]. The top bar SHALL have two rows: where you are (the project, its branch or snapshot, and the main document) above what you do (the files, the panes in the middle of the bar, Changes & history, and the build) [1, Q17]. Nothing SHALL cover the panes at any width. When Changes & history and the build, or a build in progress, need more than their half of the bar, the panes SHALL move toward the files only as far as that needs, after the chip has shortened. When they cannot share a row with the files and the panes, they SHALL take a third row beneath them, and the panes SHALL return to the middle [18]. A chip beside Changes & history SHALL read "Not committed" while there are uncommitted changes, followed by " · " and the counts that apply: "↑N" for N unsent commits and "↓M" for M commits on the current branch's GitHub branch that the branch lacks, as of the last fetch, side by side, as in "Not committed · ↑2 ↓3". ↓ SHALL NOT appear on a snapshot, on a branch never sent, or on a branch removed from GitHub. While the last check could not reach GitHub, the chip SHALL end with a crossed-out cloud, shown even when no other part applies, until a check, Get latest, or Send reaches GitHub. Signed out, the chip SHALL show neither ↓ nor the cloud. The chip's tooltip and the accessible name of Changes & history SHALL say the same in words, including when GitHub was last reached [1, Q17; 8, Q6–Q7].
 
 #### Scenario: Uncommitted changes
 
@@ -635,6 +635,11 @@ With Changes & history closed, the top bar SHALL signal uncommitted changes, uns
 
 - WHEN a check cannot reach GitHub
 - THEN the chip shows a crossed-out cloud and says when GitHub was last reached, and the cloud clears once a check reaches GitHub
+
+#### Scenario: Narrow window
+
+- WHEN the window narrows to half a laptop screen or a phone's width, with or without a build in progress
+- THEN nothing covers the panes, which stay in the middle of the bar until what you do needs the room, and Changes & history and the build take a third row only when they cannot fit beside the panes
 
 ### Requirement: Send and open a pull request
 
@@ -867,6 +872,10 @@ Force-push SHALL list the remote commits it will erase and SHALL use `--force-wi
 
 **A full-width banner or a strip above the editor on a snapshot.** Replaced by the header indicator, which adds nothing to the top bar [1, Q15].
 
+**The panes midway between the files and Changes & history.** Rejected because the panes would move whenever the chip appears or a build starts, even in a wide window [18].
+
+**A third row below a fixed width, a row that scrolls sideways, or icons on a phone.** A third row below 800px would keep the panes still while a build runs, but would add a row at half a laptop screen; a scrolling row starts with Build PDF off the screen; icons need a redesign. Rejected for a third row only when what you do cannot fit [18].
+
 ## Prior art
 
 **Git** refuses `git branch -d` for a branch it judges unmerged, by reachability. After a squash merge it judges a taken-in branch unmerged, which is the gap the pull-request references close here.
@@ -903,3 +912,4 @@ Force-push SHALL list the remote commits it will erase and SHALL use `--force-wi
 - [15] `notes/grill-merge-branches-01.md`. Interview on merging branches with Merge…, and on the description and ✕ in Combine changes, 2026-12-10. Q numbers refer to its questions.
 - [16] `git-merge-tree(1)`, Git 2.53.0.
 - [17] `notes/feedback-sandbox-02.md`. The owner's walkthroughs of Merge… against a fake GitHub, and the four changes approved, 2026-12-11.
+- [18] The owner's report of 2026-12-11 that Changes & history covered the panes in a window half a screen wide and on a phone, and the owner's choices: the panes in the middle of the bar, moving aside only as far as needed, over the panes midway between the files and Changes & history; and a third row only when what you do cannot fit, over a third row below a fixed width, a row that scrolls sideways, or icons.

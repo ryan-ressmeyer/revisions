@@ -413,6 +413,7 @@ Requirements from here on are in `specs/git-workflow.md`.
 | Unsent commits | `web/e2e/git.spec.ts: "Unsent commits: a commit on a branch never sent shows ↑1 in the top bar and on Send, and the signal clears after Send"` |
 | Commits waiting on GitHub | `web/e2e/git.spec.ts: "Commits waiting on GitHub: a co-author's push shows ↓1 in the top bar without opening the panel, and it clears after Get latest"` |
 | GitHub unreachable on the top bar | `web/e2e/git.spec.ts: "GitHub unreachable on the top bar: a crossed-out cloud says when GitHub was last reached, and clears once a check reaches it"` |
+| Narrow window | `web/e2e/layout.spec.ts: "Narrow window: nothing covers the panes, which stay in the middle of the bar until what you do needs the room, and Changes & history and the build take a third row only when they cannot fit"` |
 
 ## Send and open a pull request
 

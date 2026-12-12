@@ -1076,7 +1076,7 @@ export function ProjectView({
 					<span className="spacer" />
 					{settings}
 				</div>
-				<div className="bar-row">
+				<div className="bar-row actions">
 					<span className="side">
 						<button
 							type="button"
