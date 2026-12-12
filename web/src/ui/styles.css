@@ -2900,13 +2900,15 @@ pre.command {
 	max-width: max-content;
 }
 
-/* Narrower than this, the end always has a row of its own, where a build
-   may wrap beneath Changes & history.
+/* Narrower than this, the end takes a row of its own, where a build may wrap
+   beneath Changes & history. Without the full row, wrapping would let the end
+   stay beside the panes as a column.
    ponytail: 560px sits between the narrowest window where a build fits on
    one row by itself (~525px) and the widest where the end cannot share a row
    with the panes (~585px); re-measure if the labels change. */
 @media (max-width: 560px) {
 	.bar-row > .side.end {
+		flex-basis: 100%;
 		flex-wrap: wrap;
 	}
 }

@@ -255,6 +255,7 @@ test("Narrow window: nothing covers the panes, which stay in the middle of the b
 	expect(await layout(1280, 2, true, idle)).toBe(two);
 	expect(await layout(800, 2, false, idle)).toBe(two);
 	expect(await layout(640, 2, false, idle)).toBe(two);
+	expect(await layout(500, 3, true, idle)).toBeGreaterThan(two);
 	expect(await layout(390, 3, true, idle)).toBeGreaterThan(two);
 
 	// A build in progress is wider than Build PDF.
