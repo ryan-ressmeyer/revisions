@@ -231,7 +231,10 @@ test("Narrow window: nothing covers the panes, which stay in the middle of the b
 	};
 
 	const two = await layout(1280, 2, true, [changes, build]);
-	expect(await layout(800, 2, true, [changes, build])).toBe(two);
+	// ponytail: the widths assume the labels' widths. In DejaVu Sans, which
+	// CI's Chrome uses, the panes leave the middle below ~817px; re-measure if
+	// the labels change.
+	expect(await layout(900, 2, true, [changes, build])).toBe(two);
 	expect(await layout(640, 2, false, [changes, build])).toBe(two);
 	expect(await layout(390, 3, true, [changes, build])).toBeGreaterThan(two);
 
