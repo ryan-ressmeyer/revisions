@@ -1100,6 +1100,44 @@ test("A comment and a tracked change added in the browser build into a PDF", asy
 	await expect(editor(page).getByText("\\highlight[id=GH")).toBeVisible();
 });
 
+test("Add comment: a comment in a caption the manuscript's own figure macro passes on, through another macro, is added and the PDF builds", async ({
+	page,
+	server,
+}) => {
+	test.setTimeout(90_000);
+	await openPaper(page);
+	const macros = [
+		"\\newcommand{\\fig}[3]{\\begin{figure}\\includegraphics[width=0.6\\linewidth]{#1}\\caption{#2}\\label{#3}\\end{figure}}",
+		"\\newcommand{\\figsplit}[4]{\\fig{#1}{#2}{#3}\\begin{figure}\\caption{#4}\\end{figure}}",
+	].join("\n");
+	const text = original
+		.replace("\\begin{document}", `${macros}\n\\begin{document}`)
+		.replace(
+			"\\begin{figure}[ht]",
+			"\\figsplit{figures/trace.png}{Gain across the session.}{fig:split}{Its panels, continued.}\n\\begin{figure}[ht]",
+		);
+	await seed(page, server, text, "Gain across the session.");
+	await select(page, "across the session");
+	await page.getByRole("button", { name: "Comment" }).click();
+	await page.getByLabel("Your comment").fill("Which session?");
+	await page.getByRole("button", { name: "Add comment" }).click();
+	await confirmAuthor(page);
+	await approvePreamble(page);
+	await expect
+		.poll(() => onDisk(server))
+		.toBe(
+			withPreamble(text).replace(
+				"across the session",
+				"\\highlight[id=GH, comment={Which session?}]{across the session}",
+			),
+		);
+	await page.getByRole("button", { name: "Build PDF" }).click();
+	await expect(page.locator('[data-page="1"] canvas')).toHaveCount(1, {
+		timeout: 60_000,
+	});
+	await expect(page.getByText("The PDF could not be built")).toHaveCount(0);
+});
+
 test("Add comment: a comment in a table caption is drawn inline and the PDF builds", async ({
 	page,
 	server,

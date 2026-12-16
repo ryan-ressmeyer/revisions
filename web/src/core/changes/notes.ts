@@ -4,8 +4,9 @@
 // templates, pdflatex stops with `Float(s) lost`; in a caption or a table cell
 // with `Not in outer par mode`.
 import { changeOf } from "../latex/changes";
-import type { SourceFile } from "../latex/project";
-import { type Node, scan } from "../latex/scan";
+import { type Macros, macroArgs, macroRoles } from "../latex/macros";
+import { buildIndex, definedMacros, type SourceFile } from "../latex/project";
+import { type Command, type Group, type Node, scan } from "../latex/scan";
 import { unescapeComment } from "./changes";
 
 /** A comment in a place that cannot hold a margin note. */
@@ -57,13 +58,17 @@ const places = new Map<string, string>([
  * An explanation for a failed build whose `errors` include `Float(s) lost` or
  * `Not in outer par mode` while the `.tex` files hold comments, which the
  * changes package draws as margin notes; `undefined` otherwise. A comment is
- * a `\comment`, or any changes macro with a `comment=` option.
+ * a `\comment`, or any changes macro with a `comment=` option. A comment in
+ * an argument that one of the macros of the `entry` document passes to
+ * `\caption`, directly or through its other macros, is in a caption.
  */
 export function marginNoteTrouble(
 	errors: readonly { message: string }[],
 	files: readonly SourceFile[],
+	entry = "",
 ): MarginNoteTrouble | undefined {
 	if (!errors.some((e) => noteErrors.test(e.message))) return undefined;
+	const macros = definedMacros(buildIndex(files), entry, entry);
 	let any = false;
 	const comments: PlacedComment[] = [];
 	for (const { path, text } of files) {
@@ -91,7 +96,11 @@ export function marginNoteTrouble(
 					}
 					here = places.get(node.name) ?? place;
 				}
-				if ("children" in node) visit(node.children, here);
+				const captions: readonly Node[] =
+					node.kind === "command" ? macroCaptions(node, macros) : [];
+				if ("children" in node)
+					for (const child of node.children)
+						visit([child], captions.includes(child) ? "a caption" : here);
 			}
 		};
 		visit(scan(text).children, undefined);
@@ -104,4 +113,16 @@ export function marginNoteTrouble(
 			" Revisions could not tell which comment it is: look for one inside a box or another special area of the template.";
 	}
 	return { explanation, comments };
+}
+
+// The arguments of a use of one of the manuscript's macros that become a
+// caption, directly or through its other macros.
+function macroCaptions(cmd: Command, macros: Macros): Group[] {
+	const macro = macros.get(cmd.name);
+	if (!macro) return [];
+	const { uses } = macroRoles(cmd.name, macros);
+	return macroArgs(macro, cmd.args).args.filter(
+		(a, i): a is Group =>
+			typeof a === "object" && !!uses.get(i + 1)?.has("caption"),
+	);
 }

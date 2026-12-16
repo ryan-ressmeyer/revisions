@@ -5,6 +5,7 @@ import { cpSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
+import { buildIndex, definedMacros } from "../latex/project";
 import {
 	addComment,
 	addHighlight,
@@ -37,13 +38,16 @@ class Doc {
 		this.text = applyEdits(this.text, edits);
 	}
 
+	/** Adds a comment as the editor does, with the document's own macros. */
 	comment(needle: string, author: string, note: string): void {
 		const from = this.at(needle);
+		const index = buildIndex([{ path: "main.tex", text: this.text }]);
 		const r = addComment(
 			this.text,
 			{ from, to: from + needle.length },
 			author,
 			note,
+			definedMacros(index, "main.tex", "main.tex"),
 		);
 		if (!r.ok) throw new Error(`${needle}: ${r.reason}`);
 		this.apply(r.edits);
@@ -363,6 +367,32 @@ function expectInlineThenMargin(built: Built, names: string[], text: string) {
 	}
 }
 
+// Figure macros shaped like a manuscript's: the caption is measured in a box
+// before the float places it, and a second macro passes its caption on to
+// the first and adds a continued caption on the next float page.
+const figureMacros = [
+	"\\newsavebox{\\capbox}",
+	"\\newcommand{\\fig}[3]{%",
+	"\\begin{figure}[p]",
+	"\\setbox\\capbox=\\vbox{\\hsize=\\textwidth\\caption{#2}\\label{#3}}%",
+	"\\vbox{%",
+	"\\hbox to \\textwidth{\\hfil",
+	"% A rule stands in for the graphic.",
+	"\\rule{#1}{1in}\\hfil}%",
+	"\\nointerlineskip\\box\\capbox}%",
+	"\\end{figure}%",
+	"}",
+	"\\newcommand{\\figsplit}[4]{%",
+	"\\fig{#1}{#2}{#3}%",
+	"\\begin{figure}[p]",
+	"\\addtocounter{figure}{-1}%",
+	"\\let\\continuedfigure\\thefigure",
+	"\\renewcommand{\\thefigure}{\\continuedfigure{} (continued)}%",
+	"\\caption{#4}%",
+	"\\end{figure}%",
+	"}",
+].join("\n");
+
 const articlePlaces = [
 	{ name: "figure", tex: "\\begin{figure}WORDS.\\end{figure}", rich: true },
 	{ name: "figure*", tex: "\\begin{figure*}WORDS.\\end{figure*}", rich: true },
@@ -371,6 +401,16 @@ const articlePlaces = [
 	{
 		name: "caption",
 		tex: "\\begin{figure}\\centering X\\caption{WORDS.}\\end{figure}",
+		rich: true,
+	},
+	{
+		name: "macro caption",
+		tex: "\\figsplit{2in}{WORDS.}{fig:macro}{Continued.}",
+		rich: true,
+	},
+	{
+		name: "continued caption",
+		tex: "\\figsplit{2in}{First.}{fig:continued}{WORDS.}",
 		rich: true,
 	},
 	{
@@ -424,7 +464,7 @@ describe.each(engines)("with %s", (engine) => {
 	test("a comment in each place that cannot hold a margin note compiles inline, and body comments after it stay in the margin", () => {
 		const doc = placesDoc(
 			"article",
-			"\\usepackage{tabularx,longtable}",
+			`\\usepackage{tabularx,longtable}\n${figureMacros}`,
 			articlePlaces,
 		);
 		expectInlineThenMargin(

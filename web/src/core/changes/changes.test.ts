@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import { findChanges } from "../latex/changes";
 import { fixture } from "../latex/fixture";
+import { buildIndex, definedMacros } from "../latex/project";
 import {
 	acceptAll,
 	acceptChange,
@@ -178,6 +179,37 @@ test("a comment may go in a footnote or a caption, where the preamble block draw
 	expect(whyNotWrap(text, find(text, "cap words"), "track")).toMatch(
 		/not running text/,
 	);
+});
+
+test("a comment may go in an argument the manuscript's own macro passes whole to \\caption, directly or through another macro", () => {
+	const text = [
+		"\\documentclass{article}",
+		"\\newcommand{\\fig}[3]{\\begin{figure}\\includegraphics{#1}\\caption{#2}\\label{#3}\\end{figure}}",
+		"\\newcommand{\\figsplit}[4]{\\fig{#1}{#2}{#3}\\begin{figure}\\caption{#4}\\end{figure}}",
+		"\\newcommand{\\figlog}[2]{\\fig{#1}{#2}{fig:log}\\typeout{#2}}",
+		"\\begin{document}",
+		"\\fig{a.pdf}{A \\textbf{bold} caption.}{fig:a}",
+		"\\figsplit{b.pdf}{First part.}{fig:b}{Second part.}",
+		"\\figlog{c.pdf}{Logged words.}",
+		"\\end{document}",
+	].join("\n");
+	const index = buildIndex([{ path: "main.tex", text }]);
+	const macros = definedMacros(index, "main.tex", "main.tex");
+	for (const needle of ["caption.", "bold", "First part", "Second part"]) {
+		const range = find(text, needle);
+		expect(addComment(text, range, "RR", "ok", macros).ok, needle).toBe(true);
+		expect(addHighlight(text, range, "RR", macros).ok, needle).toBe(true);
+		expect(whyNotWrap(text, range, "track", macros), needle).toMatch(
+			/not running text/,
+		);
+	}
+	// The file, the label, and a caption the macro also uses elsewhere.
+	for (const needle of ["a.pdf", "fig:b", "Logged words"]) {
+		expect(
+			addComment(text, find(text, needle), "RR", "ok", macros),
+			needle,
+		).toMatchObject({ ok: false });
+	}
 });
 
 test("Resolve comment: the \\highlight is removed and its text kept byte for byte", () => {

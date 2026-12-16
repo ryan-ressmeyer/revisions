@@ -2,6 +2,7 @@
 // the author declarations they need, and accepting or rejecting them. Every
 // function is pure: it takes source text and returns minimal edits to it.
 import { type Change, changeOf, findChanges } from "../latex/changes";
+import { type Macros, macroArgs, macroRoles } from "../latex/macros";
 import {
 	type Command,
 	type Env,
@@ -78,14 +79,15 @@ const unescapes: Record<string, string> = {
  * Wraps the selected text as `\highlight[id=<authorId>, comment={…}]{text}`.
  * Refused, with a reason to show the user, when the selection is empty, the
  * comment is blank, or the selection cannot be wrapped so that the file still
- * compiles: see {@link whyNotWrap}. The author must also be declared in the
- * entry file's preamble: see {@link ensurePreamble}.
+ * compiles: see {@link whyNotWrap}, which reads `macros`. The author must also
+ * be declared in the entry file's preamble: see {@link ensurePreamble}.
  */
 export function addComment(
 	text: string,
 	selection: Range,
 	authorId: string,
 	comment: string,
+	macros: Macros = new Map(),
 ): Outcome {
 	if (selection.from >= selection.to) {
 		return refuse("Select the text you want to comment on first.");
@@ -95,6 +97,7 @@ export function addComment(
 		text,
 		selection,
 		`\\highlight[id=${authorId}, comment={${escapeComment(comment)}}]{`,
+		macros,
 	);
 }
 
@@ -107,15 +110,21 @@ export function addHighlight(
 	text: string,
 	selection: Range,
 	authorId: string,
+	macros: Macros = new Map(),
 ): Outcome {
 	if (selection.from >= selection.to) {
 		return refuse("Select the text you want to highlight first.");
 	}
-	return wrapHighlight(text, selection, `\\highlight[id=${authorId}]{`);
+	return wrapHighlight(text, selection, `\\highlight[id=${authorId}]{`, macros);
 }
 
-function wrapHighlight(text: string, selection: Range, open: string): Outcome {
-	const why = whyNotWrap(text, selection, "comment");
+function wrapHighlight(
+	text: string,
+	selection: Range,
+	open: string,
+	macros: Macros,
+): Outcome {
+	const why = whyNotWrap(text, selection, "comment", macros);
 	if (why) return refuse(why);
 	return {
 		ok: true,
@@ -564,7 +573,9 @@ const cut =
  * The range must lie in the document body (not the preamble), stay within
  * one paragraph, sit in prose (plain text, a plain `{…}` group, the argument
  * of a text style such as `\emph`, `\footnote`, `\caption` for a comment
- * (the {@link ensurePreamble} block draws it inline), the new text of
+ * (the {@link ensurePreamble} block draws it inline), an argument that one
+ * of `macros`, the manuscript's own, uses only as a whole caption, directly
+ * or through others (see {@link macroRoles}), for a comment, the new text of
  * `\added` or `\replaced`, or the text of `\highlight` for tracking), and not
  * cut through a command, group, math, comment, or environment boundary, nor
  * sit in a list before its first `\item`. What
@@ -577,6 +588,7 @@ export function whyNotWrap(
 	text: string,
 	range: Range,
 	kind: WrapKind,
+	macros: Macros = new Map(),
 ): string | undefined {
 	const { from, to } = range;
 	const root = scan(text);
@@ -595,7 +607,7 @@ export function whyNotWrap(
 	if (/\n[ \t\r]*\n/.test(text.slice(a, b))) {
 		return "The selection spans a paragraph break. Select text within one paragraph.";
 	}
-	return within(text, root.children, range, kind);
+	return within(text, root.children, range, kind, macros);
 }
 
 function within(
@@ -603,6 +615,7 @@ function within(
 	nodes: Node[],
 	range: Range,
 	kind: WrapKind,
+	macros: Macros,
 ): string | undefined {
 	const { from, to } = range;
 	for (const n of nodes) {
@@ -622,7 +635,7 @@ function within(
 				return "The selection is inside a LaTeX comment (a line part starting with %).";
 			case "group":
 				if (!n.bracket && n.closed && from > n.from && to < n.to) {
-					return within(text, n.children, range, kind);
+					return within(text, n.children, range, kind, macros);
 				}
 				return cut;
 			case "command": {
@@ -630,17 +643,17 @@ function within(
 					(a) => a && !a.bracket && a.closed && from > a.from && to < a.to,
 				);
 				if (!arg) return changeOf(text, n) ? inChange : cut;
-				if (!prose(text, n, arg.from, kind)) {
+				if (!prose(text, n, arg.from, kind, macros)) {
 					return changeOf(text, n) ? inChange : notProse;
 				}
-				return within(text, arg.children, range, kind);
+				return within(text, arg.children, range, kind, macros);
 			}
 			case "env":
 				if (lists.has(n.name) && !afterFirstItem(n, from)) {
 					return "The selection is in a list before its first item.";
 				}
 				if (n.end && from >= n.begin.to && to <= n.end.from) {
-					return within(text, n.children, range, kind);
+					return within(text, n.children, range, kind, macros);
 				}
 				return "The selection crosses the start or end of a list, figure, or other environment.";
 			default:
@@ -671,14 +684,29 @@ function prose(
 	cmd: Command,
 	argFrom: number,
 	kind: WrapKind,
+	macros: Macros,
 ): boolean {
 	if (textCommands.has(cmd.name)) return true;
 	if (cmd.name === "footnote") return true;
 	if (cmd.name === "caption") return kind === "comment";
+	if (macroCaption(cmd, argFrom, macros)) return kind === "comment";
 	const change = changeOf(text, cmd);
 	if (change?.text.from !== argFrom + 1) return false;
 	if (change.kind === "added" || change.kind === "replaced") return true;
 	return change.kind === "highlight" && kind === "track";
+}
+
+// Whether the brace argument starting at `argFrom` of `cmd`, one of the
+// manuscript's macros, becomes only the whole text of captions, so that it
+// takes a comment as `\caption` does.
+function macroCaption(cmd: Command, argFrom: number, macros: Macros): boolean {
+	const macro = macros.get(cmd.name);
+	if (!macro) return false;
+	const n = macroArgs(macro, cmd.args).args.findIndex(
+		(a) => typeof a === "object" && a.from === argFrom,
+	);
+	const uses = macroRoles(cmd.name, macros).uses.get(n + 1);
+	return uses?.size === 1 && uses.has("caption");
 }
 
 // Why a node wholly inside the range cannot be wrapped, if it cannot.

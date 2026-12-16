@@ -64,6 +64,22 @@ test("a comment where a margin note cannot go is explained and named, with its f
 	]);
 });
 
+test("a comment in a caption the manuscript's own macro passes on, directly or through another macro, is named as in a caption", () => {
+	const text = [
+		"\\newcommand{\\fig}[3]{\\begin{figure}\\includegraphics{#1}\\caption{#2}\\label{#3}\\end{figure}}",
+		"\\newcommand{\\figsplit}[4]{\\fig{#1}{#2}{#3}\\begin{figure}\\caption{#4}\\end{figure}}",
+		"\\begin{document}",
+		"\\figsplit{a.pdf}{A \\highlight[id=GH, comment={First}]{caption}.}{fig:a}{",
+		"\\highlight[id=GH, comment={Second}]{More}.}",
+		"\\end{document}",
+	].join("\n");
+	const files = [{ path: "main.tex", text }];
+	expect(marginNoteTrouble(floatsLost, files, "main.tex")?.comments).toEqual([
+		{ path: "main.tex", line: 4, place: "a caption", text: "First" },
+		{ path: "main.tex", line: 5, place: "a caption", text: "Second" },
+	]);
+});
+
 test("Not in outer par mode is explained the same way", () => {
 	const trouble = marginNoteTrouble(
 		[{ message: "./main.tex:18: LaTeX Error: Not in outer par mode." }],

@@ -62,7 +62,11 @@ import {
 import { marginNoteTrouble } from "../core/changes/notes";
 import { tipBranches } from "../core/graph/refs";
 import { type Engine, engineNeeded } from "../core/latex/engine";
-import type { SourceFile } from "../core/latex/project";
+import {
+	buildIndex,
+	definedMacros,
+	type SourceFile,
+} from "../core/latex/project";
 import type { FileSync, SyncStatus } from "../core/sync/sync";
 import { Editor, goToLine, holdPlace } from "./Editor";
 import { editFilter } from "./edits";
@@ -478,14 +482,24 @@ export function ProjectView({
 	};
 	openCommentRef.current = openComment;
 
+	// The manuscript's own macros, read as the inline view reads them, so a
+	// comment can go in a caption that a figure macro passes on.
+	const macrosOf = (text: string) => {
+		const path = fileRef.current?.path ?? "";
+		const others = sourceFiles().filter((f) => f.path !== path);
+		return definedMacros(buildIndex([...others, { path, text }]), entry, path);
+	};
+
 	const submitComment = async (comment: string) => {
 		const v = view.current;
 		if (!v) return;
+		const macros = macrosOf(v.state.doc.toString());
 		const check = addComment(
 			v.state.doc.toString(),
 			v.state.selection.main,
 			"X",
 			comment,
+			macros,
 		);
 		if (!check.ok) {
 			setCommentError(check.reason);
@@ -499,6 +513,7 @@ export function ProjectView({
 			v.state.selection.main,
 			author.id,
 			comment,
+			macros,
 		);
 		if (!outcome.ok) {
 			setCommentError(outcome.reason);
@@ -514,10 +529,12 @@ export function ProjectView({
 	const highlight = async () => {
 		const v = view.current;
 		if (!v || !fileRef.current?.path.endsWith(".tex")) return;
+		const macros = macrosOf(v.state.doc.toString());
 		const check = addHighlight(
 			v.state.doc.toString(),
 			v.state.selection.main,
 			"X",
+			macros,
 		);
 		if (!check.ok) {
 			setNotice(check.reason);
@@ -526,7 +543,12 @@ export function ProjectView({
 		const author = await getAuthor();
 		if (!author || !(await prepareEntry(author))) return;
 		const text = v.state.doc.toString();
-		const outcome = addHighlight(text, v.state.selection.main, author.id);
+		const outcome = addHighlight(
+			text,
+			v.state.selection.main,
+			author.id,
+			macros,
+		);
 		if (!outcome.ok) {
 			setNotice(outcome.reason);
 			return;
@@ -1923,7 +1945,7 @@ function BuildProblems({
 	};
 	// Scans the sources only when the errors are about margin notes.
 	const sources = files();
-	const notes = marginNoteTrouble(build.errors, sources);
+	const notes = marginNoteTrouble(build.errors, sources, entry);
 	const needed = engineNeeded(build.errors);
 	const other = needed !== engine ? needed : undefined;
 	const entryText = sources.find((f) => f.path === entry)?.text;
