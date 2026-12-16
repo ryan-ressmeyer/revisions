@@ -24,7 +24,10 @@ import {
 
 // Every test here changes the "GitHub" repository, so each gets its own
 // fake rather than the worker's shared one.
-const test = base.extend<{ fakeArgs: string[]; github: Fake }>({
+const test = base.extend<{
+	fakeArgs: string[];
+	github: Fake & { stop(): Promise<void> };
+}>({
 	fakeArgs: [[], { option: true }],
 	github: async ({ fakeArgs }, use) => {
 		const fake = await startFake(fakeArgs);
@@ -236,6 +239,41 @@ test("GitHub unreachable on the top bar: a crossed-out cloud says when GitHub wa
 	renameSync(`${bare(github)}.away`, bare(github));
 	await page.clock.fastForward("05:00");
 	await expect(chip(page)).toHaveCount(0);
+});
+
+test("Offline notice: with GitHub unreachable, the notice offers Dismiss instead of Reconnect GitHub, and stays dismissed while the chip keeps the cloud", async ({
+	page,
+	github,
+}) => {
+	const dir = join(mkdtempSync(join(tmpdir(), "revisions-offline-")), "paper");
+	execFileSync("git", [
+		"clone",
+		"--quiet",
+		`${github.webUrl}/ada/paper.git`,
+		dir,
+	]);
+	// Neither GitHub's API nor its Git answers from here on.
+	await github.stop();
+
+	await page.goto("/");
+	await page.getByLabel("Folder on this computer").fill(dir);
+	await page.getByRole("button", { name: "Link" }).click();
+	await expect(editor(page)).toBeVisible({ timeout: 15_000 });
+	await expect(chip(page).locator(".offline")).toBeVisible();
+
+	const notice = page.getByRole("complementary", { name: "GitHub connection" });
+	await expect(notice).toContainText("Could not reach GitHub");
+	await expect(
+		notice.getByRole("button", { name: "Reconnect GitHub" }),
+	).toHaveCount(0);
+	await notice.getByRole("button", { name: "Dismiss" }).click();
+	await expect(notice).toHaveCount(0);
+
+	// The panel and each save ask for status again, and GitHub still fails.
+	await openPanel(page);
+	await typeAtStart(page, "% written offline\n");
+	await expect(notice).toHaveCount(0);
+	await expect(chip(page).locator(".offline")).toBeVisible();
 });
 
 test("Commit: every change is in the commit, which becomes the newest in the graph, and the top bar signals an unsent commit", async ({

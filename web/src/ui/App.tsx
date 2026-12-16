@@ -41,6 +41,9 @@ export function App() {
 	const [auth, setAuth] = useState<Auth | null>(null);
 	const [failure, setFailure] = useState("");
 	const [authProblem, setAuthProblem] = useState<AuthProblem | null>(null);
+	// Offline, the notice shows once: the chip's crossed-out cloud marks it
+	// after that, and status replies keep reporting it.
+	const [offlineDismissed, setOfflineDismissed] = useState(false);
 	const [reconnecting, setReconnecting] = useState(false);
 	const [stopped, setStopped] = useState(false);
 	const route = useRoute();
@@ -215,6 +218,10 @@ export function App() {
 
 	// A local-only project never reaches GitHub, so it needs no sign-in.
 	const github = !(route.name === "repo" && isLocal(route.id));
+	const problem =
+		offlineDismissed && authProblem?.code === "host_unreachable"
+			? null
+			: authProblem;
 	const notice = update && (
 		<UpdateNotice update={update} onUpdate={updateApp} />
 	);
@@ -263,21 +270,29 @@ export function App() {
 					/>
 				</div>
 			)}
-			{(failure || (github && (authProblem || !auth.signedIn))) && (
+			{(failure || (github && (problem || !auth.signedIn))) && (
 				<aside className="auth-notice" aria-label="GitHub connection">
 					<p role="status">
 						{failure ||
-							authProblem?.message ||
+							problem?.message ||
 							"Sign in to GitHub to open shared links and send changes. Copies on this computer still work without sign-in."}
 					</p>
-					{authProblem?.code === "auth_changed" ? (
-						<button type="button" onClick={() => setAuthProblem(null)}>
+					{problem?.code === "auth_changed" ||
+					problem?.code === "host_unreachable" ? (
+						<button
+							type="button"
+							onClick={() =>
+								problem.code === "host_unreachable"
+									? setOfflineDismissed(true)
+									: setAuthProblem(null)
+							}
+						>
 							Dismiss
 						</button>
 					) : (
-						authProblem?.code !== "auth_override" && (
+						problem?.code !== "auth_override" && (
 							<button type="button" onClick={() => setReconnecting(true)}>
-								{authProblem ? "Reconnect GitHub" : "Sign in with GitHub"}
+								{problem ? "Reconnect GitHub" : "Sign in with GitHub"}
 							</button>
 						)
 					)}

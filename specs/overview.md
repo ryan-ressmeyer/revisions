@@ -716,7 +716,7 @@ The local server SHALL validate the `Host` header and the request `Origin`, and 
 
 Collaborators SHALL sign in with their own GitHub account through OAuth. GitHub permissions SHALL decide which operations they can perform. Sign-in SHALL use the OAuth device flow, which needs no client secret. The complete credential SHALL be stored in the operating-system keychain when one is available [7]. Revisions SHALL retain refresh tokens and expiry times when GitHub supplies them, accept older plain-token storage, and renew expiring credentials on demand, with one renewal at a time. It SHALL NOT request `offline_access`, force expiry, or run a background keepalive [13–14]. The periodic check for changes on GitHub is an ordinary request that renews a credential only when it needs one, not a keepalive [15].
 
-A rejected sign-in SHALL clear stale identity and permission caches and show a persistent explanation with Reconnect GitHub. Reconnect SHALL attempt renewal when possible and otherwise offer the one-time-code flow in place. An old request SHALL NOT invalidate newer credentials. Offline, server, permission, and credential-storage errors SHALL be distinguished from proven unauthorized responses; transient failures SHALL NOT discard credentials. An environment token override SHALL explain that it must be replaced or removed and Revisions restarted, rather than offer a futile sign-in [13].
+A rejected sign-in SHALL clear stale identity and permission caches and show a persistent explanation with Reconnect GitHub. Reconnect SHALL attempt renewal when possible and otherwise offer the one-time-code flow in place. An old request SHALL NOT invalidate newer credentials. Offline, server, permission, and credential-storage errors SHALL be distinguished from proven unauthorized responses; transient failures SHALL NOT discard credentials. When GitHub cannot be reached, the notice SHALL say so and offer Dismiss rather than Reconnect GitHub; once dismissed, it SHALL NOT return until the page is loaded again, while the top bar's crossed-out cloud goes on marking a failed check [39]. An environment token override SHALL explain that it must be replaced or removed and Revisions restarted, rather than offer a futile sign-in [13].
 
 Home and the open project SHALL stay mounted through sign-out, auth loss, reconnect, failure, and cancellation. The pasted URL, pending or rejected text, undo history, and PR form SHALL remain accessible. The user MAY defer reconnect and continue local editing, saving, and building, including opening existing clones without GitHub. Revisions SHALL NOT persist browser drafts or replay Open, a Git mutation, or PR creation after reconnection. It SHALL refresh identity, permissions, and history after reconnect, invalidate destructive previews, and leave author settings unchanged [13].
 
@@ -754,6 +754,11 @@ Home and the open project SHALL stay mounted through sign-out, auth loss, reconn
 
 - WHEN renewal or an authenticated request fails without a proven unauthorized response
 - THEN Revisions preserves credentials and distinguishes that failure from needing a new sign-in
+
+#### Scenario: Offline notice
+
+- WHEN GitHub cannot be reached and the user dismisses the notice that says so
+- THEN the notice offers no Reconnect GitHub, does not return while the page stays open, and the top bar keeps its crossed-out cloud
 
 #### Scenario: Credential storage failure
 
@@ -858,3 +863,4 @@ Overleaf also checks spelling in the browser with Hunspell and offers correction
 - [36] `notes/grill-merge-conflicts-01.md`. Interview on combining changes after the first real merge conflict, 2026-12-09.
 - [37] `notes/grill-merge-branches-01.md`. Interview on merging one branch into another with Merge…, 2026-12-10.
 - [38] The owner's report of 2026-12-16 that a comment could not be added to a figure caption, and that a figure placed through `\manuscriptfiguresplit`, which passes its file, first caption and label on to `\manuscriptfigure`, did not show in the inline view. Both came from reading a macro's body only for its own `\includegraphics`, `\caption`, and `\label`, and from comments not reading the manuscript's macros at all. The owner asked for one fix across the project.
+- [39] The owner's report of 2026-12-16 that, offline, the notice that GitHub could not be reached was larger than the top bar's crossed-out cloud and could not be dismissed, and the owner's choice that it may show once when the page loads.
