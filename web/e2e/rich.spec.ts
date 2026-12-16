@@ -389,6 +389,45 @@ test.describe("rendering", () => {
 		).toBeVisible();
 	});
 
+	test("Figures: a figure the manuscript places through two of its macros renders, with both captions and a label references resolve to", async ({
+		page,
+		server,
+	}) => {
+		await openPaper(page);
+		writeFileSync(join(server.paper, "figures/plot.pdf"), onePagePdf());
+		writeFileSync(
+			join(server.paper, "main.tex"),
+			original
+				.replace(
+					"\\begin{document}",
+					[
+						"\\newcommand{\\fig}[3]{\\begin{figure}\\includegraphics{#1}\\caption{#2}\\label{#3}\\end{figure}}",
+						"\\newcommand{\\figsplit}[4]{\\fig{#1}{#2}{#3}\\begin{figure}\\caption{#4}\\end{figure}}",
+						"\\begin{document}",
+					].join("\n"),
+				)
+				.replace(
+					"\\begin{figure}[ht]",
+					"\\figsplit{figures/plot.pdf}{A plot of gain.}{fig:plot}{Its panels, continued.}\n\\begin{figure}[ht]",
+				)
+				.replace("Figure~\\ref{fig:trace}", "Figure~\\ref{fig:plot}"),
+		);
+		await page.reload();
+		const image = editor(page).getByRole("img", { name: "figures/plot.pdf" });
+		await expect(async () => {
+			await select(page, "shows the mean eye position");
+			await expect(image).toBeAttached({ timeout: 1000 });
+		}).toPass({ timeout: 10_000 });
+		await expect(editor(page).getByText("A plot of gain.")).toBeVisible();
+		await expect(
+			editor(page).getByText("Its panels, continued."),
+		).toBeVisible();
+		await expect(editor(page).getByLabel("Label: fig:plot")).toBeVisible();
+		await expect(
+			editor(page).getByLabel("Reference: fig:plot", { exact: true }),
+		).toBeVisible();
+	});
+
 	test("Figures: an SVG figure opened on its own cannot act as the app", async ({
 		page,
 		server,

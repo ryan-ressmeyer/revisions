@@ -6,9 +6,9 @@ import {
 	type Definition,
 	definers,
 	definitionAt,
-	labelParameter,
 	type Macro,
 	macroArgs,
+	macroRoles,
 } from "./macros";
 import { type Command, type Node, type Range, scan } from "./scan";
 
@@ -131,8 +131,9 @@ export function buildIndex(files: readonly SourceFile[]): ProjectIndex {
 		};
 		visit(scan(text).children, true);
 	}
-	// A label a user macro passes to `\label`, such as the third argument of
-	// `\fig{a.pdf}{Caption.}{fig:a}`, located at the whole use.
+	// A label a user macro passes to `\label`, directly or through its other
+	// macros, such as the third argument of `\fig{a.pdf}{Caption.}{fig:a}`,
+	// located at the whole use.
 	// ponytail: macros are pooled across files, the last definition read
 	// winning, as labels are. Scope them per entry file with definedMacros
 	// if two documents in one repository define a macro differently.
@@ -142,12 +143,14 @@ export function buildIndex(files: readonly SourceFile[]): ProjectIndex {
 			if ("name" in step) macros.set(step.name, step.macro);
 	for (const { path, text, cmd } of uses) {
 		const macro = macros.get(cmd.name);
-		const n = macro ? labelParameter(macro) : undefined;
-		if (!macro || !n) continue;
-		const arg = macroArgs(macro, cmd.args).args[n - 1];
-		if (typeof arg !== "object") continue;
-		const key = text.slice(arg.from + 1, arg.to - 1).trim();
-		add(index.labels, key, { path, from: cmd.from, to: cmd.to });
+		if (!macro) continue;
+		const { args } = macroArgs(macro, cmd.args);
+		for (const [n, got] of macroRoles(cmd.name, macros).uses) {
+			const arg = args[n - 1];
+			if (!got.has("label") || typeof arg !== "object") continue;
+			const key = text.slice(arg.from + 1, arg.to - 1).trim();
+			add(index.labels, key, { path, from: cmd.from, to: cmd.to });
+		}
 	}
 	return index;
 }

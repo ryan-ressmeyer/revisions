@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { type Macro, macroValue, mathMacros } from "./macros";
+import { type Macro, macroRoles, macroValue, mathMacros } from "./macros";
 import { buildIndex, definedMacros, type SourceFile } from "./project";
 
 /** The macros `main.tex` defines, with `others` in the project. */
@@ -197,5 +197,95 @@ describe("values drawn in prose", () => {
 		for (const body of ["\\mathbb{R}", "$x$", "10\\%", "a_b", "{19}", "", " "])
 			expect(macroValue({ params: 0, body })).toBeUndefined();
 		expect(macroValue({ params: 1, body: "1" })).toBeUndefined();
+	});
+});
+
+describe("what a macro does with its parameters", () => {
+	/** `macroRoles` as plain data: the graphics path and each parameter's uses, sorted. */
+	function roles(preamble: string, name: string) {
+		const r = macroRoles(name, defined(doc(preamble)));
+		return {
+			graphics: r.graphics,
+			uses: Object.fromEntries([...r.uses].map(([n, s]) => [n, [...s].sort()])),
+		};
+	}
+
+	test("a figure macro passes its parameters to \\includegraphics, \\caption and \\label", () => {
+		expect(
+			roles(
+				"\\newcommand{\\fig}[3]{\\begin{figure}\\includegraphics{#1}\\caption{#2}\\label{#3}\\end{figure}}",
+				"fig",
+			),
+		).toEqual({
+			graphics: "#1",
+			uses: { 1: ["graphics"], 2: ["caption"], 3: ["label"] },
+		});
+	});
+
+	test("roles pass through the manuscript's own macros, past captions measured in a box and % comments", () => {
+		const preamble = [
+			"\\newsavebox{\\capbox}",
+			"\\newcommand{\\fig}[3]{%",
+			"\\begin{figure}[p]",
+			"\\setbox\\capbox=\\vbox{\\hsize=\\textwidth\\caption{#2}\\label{#3}}%",
+			"\\vbox{%",
+			"\\hbox to \\textwidth{\\hfil",
+			"% Fit the graphic above the caption.",
+			"\\includegraphics[width=\\textwidth,",
+			"  height=\\dimexpr\\textheight-\\ht\\capbox\\relax,",
+			"  keepaspectratio]{#1}\\hfil}%",
+			"\\nointerlineskip\\box\\capbox}%",
+			"\\end{figure}%",
+			"}",
+			"\\newcommand{\\figsplit}[4]{%",
+			"\\fig{#1}{#2}{#3}%",
+			"\\begin{figure}[p]",
+			"\\addtocounter{figure}{-1}%",
+			"\\caption{#4}%",
+			"\\end{figure}%",
+			"}",
+			"\\newcommand{\\draft}[2]{\\includegraphics{#1}% \\caption{#2}",
+			"}",
+		].join("\n");
+		expect(roles(preamble, "fig")).toEqual({
+			graphics: "#1",
+			uses: { 1: ["graphics"], 2: ["caption"], 3: ["label"] },
+		});
+		expect(roles(preamble, "figsplit")).toEqual({
+			graphics: "#1",
+			uses: { 1: ["graphics"], 2: ["caption"], 3: ["label"], 4: ["caption"] },
+		});
+		expect(roles(preamble, "draft")).toEqual({
+			graphics: "#1",
+			uses: { 1: ["graphics"] },
+		});
+	});
+
+	test("a path built from parameters, an optional width, and a parameter used outside its caption", () => {
+		const preamble = [
+			"\\newcommand{\\img}[2][0.8]{\\includegraphics[width=#1\\linewidth]{figures/#2.pdf}}",
+			"\\newcommand{\\panel}[3]{\\img{#1-#2}\\caption{#3}\\typeout{#3}}",
+		].join("\n");
+		expect(roles(preamble, "img")).toEqual({
+			graphics: "figures/#2.pdf",
+			uses: { 1: ["other"], 2: ["graphics"] },
+		});
+		expect(roles(preamble, "panel")).toEqual({
+			graphics: "figures/#1-#2.pdf",
+			uses: { 1: ["graphics"], 2: ["graphics"], 3: ["caption", "other"] },
+		});
+	});
+
+	test("a macro that uses itself, directly or through another, ends", () => {
+		const preamble = [
+			"\\newcommand{\\loopy}[1]{\\loopy{#1}}",
+			"\\newcommand{\\ping}[1]{\\pong{#1}}",
+			"\\newcommand{\\pong}[1]{\\ping{#1}\\caption{#1}}",
+		].join("\n");
+		expect(roles(preamble, "loopy")).toEqual({
+			graphics: undefined,
+			uses: { 1: ["other"] },
+		});
+		expect(roles(preamble, "ping").uses[1]).toContain("other");
 	});
 });

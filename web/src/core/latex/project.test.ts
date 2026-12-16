@@ -64,12 +64,14 @@ describe("buildIndex", () => {
 		expect([...index.citations.keys()]).toEqual(["smith", "jones"]);
 	});
 
-	test("a label a user macro passes to \\label counts, wherever the macro is used", () => {
+	test("a label a user macro passes to \\label, directly or through another macro, counts wherever the macro is used", () => {
 		const main = [
 			"\\newcommand{\\fig}[3]{\\begin{figure}\\includegraphics{#1}\\caption{#2}\\label{#3}\\end{figure}}",
 			"\\newcommand{\\figo}[3][1]{\\includegraphics[scale=#1]{#2}\\label{#3}}",
 			"\\newcommand{\\note}[1]{\\textbf{#1}}",
+			"\\newcommand{\\figsplit}[4]{\\fig{#1}{#2}{#3}\\caption{#4}}",
 			"\\fig{a.pdf}{A.}{fig:a}",
+			"\\figsplit{e.pdf}{E.}{fig:e}{E, continued.}",
 			"\\figo{b.pdf}{fig:b} \\figo[2]{c.pdf}{fig:c}",
 			"\\note{not:a:label}",
 		].join("\n");
@@ -77,7 +79,7 @@ describe("buildIndex", () => {
 			{ path: "main.tex", text: main },
 			{ path: "sections/more.tex", text: "\\fig{d.pdf}{D.}{fig:d}" },
 		]);
-		for (const key of ["fig:a", "fig:b", "fig:c", "fig:d"])
+		for (const key of ["fig:a", "fig:b", "fig:c", "fig:d", "fig:e"])
 			expect(index.labels.has(key), key).toBe(true);
 		expect(index.labels.has("not:a:label")).toBe(false);
 		const [a] = index.labels.get("fig:a") ?? [];

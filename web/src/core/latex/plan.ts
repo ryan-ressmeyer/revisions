@@ -5,9 +5,9 @@ import { type Change, changeOf } from "./changes";
 import {
 	definers,
 	definitionAt,
-	labelParameter,
 	type Macros,
 	macroArgs,
+	macroRoles,
 	macroValue,
 	mathMacros,
 } from "./macros";
@@ -822,18 +822,11 @@ function valueWidget(cmd: Command, macros: Macros): ValueWidget | undefined {
 		: { kind: "value", name: cmd.name, text };
 }
 
-// `\includegraphics[...]{path}` in a macro body whose path uses a parameter.
-const graphicsParam =
-	/\\includegraphics\s*(?:\[[^\]]*\])?\s*\{([^{}]*#[1-9][^{}]*)\}/;
-
-// The parameter a macro body passes whole to `\caption`.
-const captionParam = /\\caption\s*(?:\[[^\]]*\])?\s*\{\s*#([1-9])\s*\}/;
-
 /**
  * A use of a user macro whose definition passes its parameters to
- * `\includegraphics` as the path: the path this use names, where the
- * arguments that fill it end, and the arguments after those, each with the
- * role the body gives it.
+ * `\includegraphics` as the path, directly or through its other macros: the
+ * path this use names, where the arguments that fill it end, and the
+ * arguments after those, each with the role the body gives it.
  */
 function figureMacro(
 	text: string,
@@ -847,8 +840,9 @@ function figureMacro(
 	  }
 	| undefined {
 	const macro = macros.get(cmd.name);
-	const template = macro && graphicsParam.exec(macro.body)?.[1];
-	if (!macro || !template) return undefined;
+	const roles = macro && macroRoles(cmd.name, macros);
+	const template = roles?.graphics;
+	if (!macro || !roles || !template) return undefined;
 	const used = Math.max(
 		...Array.from(template.matchAll(/#([1-9])/g), (m) => Number(m[1])),
 	);
@@ -864,18 +858,16 @@ function figureMacro(
 		.slice(0, used)
 		.filter((a): a is Group => typeof a === "object");
 	const to = taken.at(-1)?.to ?? cmd.children[0]?.to ?? cmd.from;
-	const caption = Number(captionParam.exec(macro.body)?.[1]);
-	const label = labelParameter(macro);
 	const rest = cmd.args.slice(taken.length).flatMap((arg, i) => {
 		if (!arg) return [];
 		// Groups past `next` follow the macro rather than fill a parameter.
 		const n = taken.length + i < next ? used + 1 + i : 0;
-		const role =
-			n === caption
-				? ("caption" as const)
-				: n === label
-					? ("label" as const)
-					: undefined;
+		const uses = roles.uses.get(n);
+		const role = uses?.has("caption")
+			? ("caption" as const)
+			: uses?.has("label")
+				? ("label" as const)
+				: undefined;
 		return [role ? { arg, role } : { arg }];
 	});
 	return { path, to, rest };

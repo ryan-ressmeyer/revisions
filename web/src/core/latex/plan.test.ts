@@ -820,6 +820,36 @@ describe("user macros", () => {
 		]);
 	});
 
+	test("a figure macro that places its figure through another macro shows it, with each caption and its label", () => {
+		const { text, plan } = planWith(
+			"\\figsplit{figure-s3.pdf}{First part.}{fig:s3}{Second part.}",
+			[
+				"\\newcommand{\\fig}[3]{\\begin{figure}%",
+				"\\setbox0=\\vbox{\\caption{#2}\\label{#3}}\\includegraphics{#1}\\box0",
+				"\\end{figure}}",
+				"\\newcommand{\\figsplit}[4]{\\fig{#1}{#2}{#3}%",
+				"\\begin{figure}\\caption{#4}\\end{figure}}",
+				"",
+			].join("\n"),
+		);
+		expect(show(text, plan.primitives)).toEqual([
+			["image", "\\figsplit{figure-s3.pdf}"],
+			["hide", "{"],
+			["caption", "First part."],
+			["hide", "}"],
+			["label", "{fig:s3}"],
+			["hide", "{"],
+			["caption", "Second part."],
+			["hide", "}"],
+		]);
+		expect(spellingWords(text, plan.prose).map((w) => w.text)).toEqual([
+			"First",
+			"part",
+			"Second",
+			"part",
+		]);
+	});
+
 	test("definitions in the body stay as written", () => {
 		const { plan } = planWith(
 			"\\newcommand{\\Later}{5}\\renewcommand{\\Units}{7}\\def\\X{\\Units}",
