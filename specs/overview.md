@@ -24,6 +24,8 @@ The old repository is read-only evidence of earlier choices. It is not a feature
 
 **Spelling.** The inline view underlines misspelled words in the prose and leaves LaTeX commands, keys, and math alone. Right-clicking an underlined word offers corrections, Add to dictionary, and Ignore. Added words are kept in `.revisions.toml`, so they travel with the manuscript to every co-author. A small count at the bottom right of the editor shows how many misspellings the open file holds, and clicking it opens a menu that hides or shows the underlines and moves to the next or previous one. The raw source view has no spell checking [27].
 
+**Completion.** Typing in a citation's braces lists the project's citation keys, each with its authors, year, and title, and words from any of them find the entry. A reference's braces list the manuscript's labels, and a backslash lists its own macros and the commands the inline view renders. Choosing a command puts in its braces and fills an argument that holds a figure's file, caption, or label with that word, and Tab moves between them [40].
+
 **Sending changes back.** A GitKraken-style commit graph shows local and remote history. Within the permissions of their own GitHub account, the collaborator can review diffs, commit, get the latest changes, send, create, switch, merge, or delete branches, open a pull request, force-push, and discard changes [1, Q11–Q12, Q28; 15; 37]. Force-push and discard each show what they will destroy and require one confirmation [1, Q29]. Any commit in the history can be viewed as a read-only snapshot, from which the collaborator goes back to their branch or starts a new one [9]. Revisions checks GitHub for co-authors' changes and offers to remove local branches that a merged pull request has finished. `specs/git-workflow.md` describes these journeys in full [15].
 
 **Installing.** The collaborator follows a written page for macOS, Linux, or Windows that installs Git and a TeX distribution and then pastes one command. The command downloads Revisions from the latest GitHub Release of the public repository, which is MIT licensed, and puts it where the platform's app launcher finds it [9]. If `latexmk` is missing, Revisions guides them to install MacTeX, MiKTeX, or TeX Live [1, Q21, Q34]. When a new version is released, Revisions says so on its own screens, and one button installs it and restarts Revisions in the same tab [12]. Check for updates in Settings looks at once [20].
@@ -50,7 +52,7 @@ The old repository is read-only evidence of earlier choices. It is not a feature
 - automatic compilation on edit;
 - document formats other than LaTeX;
 - a merge tool beyond the Combine changes window that `specs/git-workflow.md` describes, which replaced resolving conflicts in the raw editor [36];
-- a reference-management UI, so `.bib` files are edited as raw source and citations are only validated;
+- a reference-management UI, so `.bib` files are edited as raw source, and Revisions reads them only to validate and complete citations [40];
 - offline features beyond what the local server provides.
 
 **Deferred.** These are out of scope for v1 but not ruled out [1, Q20, Q24, Q26]:
@@ -429,6 +431,41 @@ A small button at the bottom right of the editor SHALL show how many misspelling
 
 - WHEN the user right-clicks an underlined word while viewing an earlier commit as a snapshot
 - THEN the menu offers only Ignore
+
+### Requirement: Completion while typing
+
+While the user types in a `.tex` file, in either view, Revisions SHALL offer completions in a list at the cursor [40]. Inside the braces of a citation command the inline view renders, such as `\cite`, `\citep`, or `\parencite`, the list SHALL hold the citation keys that count as resolved. Inside the braces of a reference command, such as `\ref`, `\eqref`, or `\cref`, it SHALL hold the labels that count as defined, from every file. After a backslash, it SHALL hold the manuscript's own macros, read as the inline view reads them, and the citation, reference, emphasis, and heading commands the inline view renders. No list SHALL open in a `%` comment, after an escaped backslash, or in a file that cannot be edited.
+
+A citation SHALL show its key, the family names of its authors with its year, as in "Rucci & Poletti 2015" or "Engbert et al. 2003", and, while selected, its title. The text typed in a citation's braces SHALL match an entry when each of its words appears in the entry's key, family names, year, or title, in any order, ignoring case and accents. A reference or command SHALL match when its name holds the text typed. Matches that begin with the text typed SHALL come first. Keys already in the same command SHALL be left out. Choosing a key or label SHALL replace the one being typed, from the last comma, or the opening brace, to the end of the key the cursor is in.
+
+A macro that stands for plain text or a number SHALL show its value, and any other macro SHALL show its definition while selected. Choosing a command SHALL insert it with a pair of braces for each argument it requires and put the cursor in the first pair. Tab SHALL then move to each following argument and, after the last, past the command. An argument the macro uses as the file of an `\includegraphics`, or as the whole text of a `\caption` or `\label`, SHALL hold the word `file`, `caption`, or `label`, selected so that typing replaces it. Choosing a citation or reference command SHALL open the list of keys or labels at once. A macro without arguments SHALL be left out once its whole name is typed, so that Enter after it starts a new line.
+
+The list SHALL open as the user types and on Ctrl-Space. Enter or a click SHALL choose the selected completion, and Escape SHALL close the list. [NEEDS CLARIFICATION: How should a completion go in while tracking is on? Typing a command with tracking on already goes wrong: the backslash and first letter go in plainly and each later letter is wrapped in `\added` after them, as in `\f\added[id=GH]{i}`, which breaks the command. A completion that replaces such a plain partial name is recorded as `\replaced{\fig{…}}{\fi}`, whose old text would stop the build.]
+
+#### Scenario: Citation by author and year
+
+- WHEN the user types `poletti 2015` between the braces of `\citep{}` in the inline view
+- THEN the list offers `rucci2015` with "Rucci & Poletti 2015", and Enter leaves `\citep{rucci2015}`
+
+#### Scenario: A second key
+
+- WHEN the user types `, ` after `rucci2015` in `\cite{rucci2015}` in the raw source view
+- THEN the list leaves out `rucci2015`, and choosing `rolfs2009` leaves `\cite{rucci2015, rolfs2009}`
+
+#### Scenario: Reference to another file
+
+- WHEN the user types `meth` between the braces of `\ref{}`, and another file defines `\label{sec:methods}`
+- THEN the list offers `sec:methods`, and Enter leaves `\ref{sec:methods}`
+
+#### Scenario: Macro arguments
+
+- WHEN the manuscript defines `\fig` with three arguments that it passes to `\includegraphics`, `\caption`, and `\label`, and the user types `\fi` and chooses `\fig`
+- THEN the source holds `\fig{file}{caption}{label}` with `file` selected, and after the user types `trace` and presses Tab, `caption` is selected
+
+#### Scenario: Command then key
+
+- WHEN the user types `\parenc` and chooses `\parencite`
+- THEN the source holds `\parencite{}` with the cursor between the braces, and the list offers the citation keys
 
 ### Requirement: Colour scheme
 
@@ -822,6 +859,7 @@ Overleaf also checks spelling in the browser with Hunspell and offers correction
 ## Unresolved questions
 
 - [NEEDS CLARIFICATION: How a kamaji-hosted share page would reach collaborators outside the tailnet. Deferred.]
+- [NEEDS CLARIFICATION: How a completion, and a command typed by hand, should go in while tracking is on. See Completion while typing.]
 
 ## Sources
 
@@ -864,3 +902,4 @@ Overleaf also checks spelling in the browser with Hunspell and offers correction
 - [37] `notes/grill-merge-branches-01.md`. Interview on merging one branch into another with Merge…, 2026-12-10.
 - [38] The owner's report of 2026-12-16 that a comment could not be added to a figure caption, and that a figure placed through `\manuscriptfiguresplit`, which passes its file, first caption and label on to `\manuscriptfigure`, did not show in the inline view. Both came from reading a macro's body only for its own `\includegraphics`, `\caption`, and `\label`, and from comments not reading the manuscript's macros at all. The owner asked for one fix across the project.
 - [39] The owner's report of 2026-12-16 that, offline, the notice that GitHub could not be reached was larger than the top bar's crossed-out cloud and could not be dismissed, and the owner's choice that it may show once when the page loads.
+- [40] The owner's request of 2026-12-16 for completion while writing a citation or a macro, extended at the owner's choice to reference labels, and the owner's approval of the same day of a plan that rewords the non-goal on reference management so that `.bib` files are read to complete citations as well as to validate them.

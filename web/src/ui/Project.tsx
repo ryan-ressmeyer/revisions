@@ -68,6 +68,7 @@ import {
 	type SourceFile,
 } from "../core/latex/project";
 import type { FileSync, SyncStatus } from "../core/sync/sync";
+import { completion } from "./complete";
 import { Editor, goToLine, holdPlace } from "./Editor";
 import { editFilter } from "./edits";
 import { explain, isCode } from "./errors";
@@ -316,6 +317,7 @@ export function ProjectView({
 						}),
 					]
 				: [],
+			isTex && path ? completion({ path, entry, sources: sourceFiles }) : [],
 			editFilter(rich, markup, isTex ? tracking : null, () =>
 				setNotice(
 					"That edit was not tracked: a tracked change cannot go at that spot, such as inside math or a command, so it was made as a plain edit.",

@@ -122,6 +122,16 @@ Every Scenario in `specs/overview.md` and then `specs/git-workflow.md`, grouped 
 | Next shows hidden underlines | `web/e2e/spelling.spec.ts: "Next shows hidden underlines: with the underlines hidden, Mod-; selects the next misspelling, the underlines show again, and the count is no longer dimmed"` |
 | Spelling on a snapshot | `web/e2e/spelling.spec.ts: "Spelling on a snapshot: right-clicking an underlined word of an earlier commit offers only Ignore"` |
 
+## Completion while typing
+
+| Scenario | Test |
+|---|---|
+| Citation by author and year | `web/src/core/latex/complete.test.ts: "words match a key, family name, year or title in any order, ignoring case and accents"`; `web/e2e/completion.spec.ts: "Citation by author and year: poletti 2015 in the braces of \\citep offers rucci2015 with its authors and year, and Enter puts in the key"` |
+| A second key | `web/src/core/latex/complete.test.ts: "after a comma, replaces only the key being typed and leaves out keys already in the command"`; `web/e2e/completion.spec.ts: "A second key: after rucci2015, in the raw source view, the list leaves out rucci2015 and choosing rolfs2009 adds it"` |
+| Reference to another file | `web/src/core/latex/complete.test.ts: "inside a reference's braces, offers the labels of every file"`; `web/e2e/completion.spec.ts: "Reference to another file: meth in the braces of \\ref offers sec:methods from sections/methods.tex"` |
+| Macro arguments | `web/src/core/latex/complete.test.ts: "after a backslash, offers the manuscript's macros with braces for their arguments, named by what the macro does with them"`; `web/e2e/completion.spec.ts: "Macro arguments: choosing \\fig puts in file, caption and label, with file selected, and Tab moves to caption"` |
+| Command then key | `web/src/core/latex/complete.test.ts: "offers the commands the inline view renders, and a citation command opens its keys"`; `web/e2e/completion.spec.ts: "Command then key: choosing \\parencite puts the cursor between its braces and lists the citation keys"` |
+
 ## Colour scheme
 
 | Scenario | Test |

@@ -1,5 +1,5 @@
-// Citation keys and the names in author and editor fields, from BibTeX
-// source, without parsing the other fields.
+// Citation keys, the names in author and editor fields, and the authors,
+// year and title the completion list shows, from BibTeX source.
 
 /** One bibliography entry. `from`/`to` cover `@type{key`. */
 export interface BibEntry {
@@ -98,20 +98,120 @@ export function bibNames(text: string): string[] {
 		const close = valueEnd(text, open);
 		if (close < 0) break;
 		nameField.lastIndex = close;
-		const value = text
-			.slice(open + 1, close)
-			.replace(
-				accent,
-				(_, a: string, letter: string) =>
-					`${letter}${String.fromCodePoint(marks[a] as number)}`,
-			)
-			.replace(/\\[A-Za-z]+|\\.|[{}]/g, "")
-			.normalize("NFC");
-		for (const [word] of value.matchAll(nameWord)) {
+		for (const [word] of plain(text.slice(open + 1, close)).matchAll(
+			nameWord,
+		)) {
 			if (word.length > 1 && word !== "and") out.add(word);
 		}
 	}
 	return [...out];
+}
+
+/** What the completion list shows of an entry: see {@link bibSummaries}. */
+export interface BibSummary {
+	key: string;
+	/** Family names in order; `others` stands for the rest, as in BibTeX. */
+	authors: string[];
+	year?: string | undefined;
+	title?: string | undefined;
+}
+
+/**
+ * Each entry's family names from `author`, or `editor` when it has none,
+ * its year from `year` or biblatex's `date`, and its `title`, as plain text
+ * read as {@link bibNames} reads names.
+ * ponytail: a value joined with `#` ends the entry's fields. Read the parts
+ * if a bibliography that concatenates `@string`s needs them.
+ */
+export function bibSummaries(text: string): BibSummary[] {
+	return bibEntries(text).map(({ key, to }) => {
+		const fields = entryFields(text, to);
+		const names = fields.get("author") ?? fields.get("editor");
+		const date = fields.get("year") ?? fields.get("date") ?? "";
+		const title = fields.get("title");
+		return {
+			key,
+			authors: names === undefined ? [] : familyNames(names),
+			year: /\d{4}/.exec(date)?.[0],
+			title: title === undefined ? undefined : plain(title),
+		};
+	});
+}
+
+// The fields of the entry whose key ends at `at`, by lower-case name, each
+// value as written inside its braces or quotes.
+function entryFields(text: string, at: number): Map<string, string> {
+	const out = new Map<string, string>();
+	const name = /[\s,]*([A-Za-z][\w:.+-]*)\s*=\s*/y;
+	const bare = /[^\s,{}()"#]*/y;
+	for (let i = at; ; ) {
+		name.lastIndex = i;
+		const m = name.exec(text);
+		if (!m) return out;
+		const open = name.lastIndex;
+		let value: string;
+		if (text[open] === "{" || text[open] === '"') {
+			const close = valueEnd(text, open);
+			if (close < 0) return out;
+			value = text.slice(open + 1, close);
+			i = close + 1;
+		} else {
+			bare.lastIndex = open;
+			value = bare.exec(text)?.[0] ?? "";
+			i = bare.lastIndex;
+		}
+		const field = (m[1] ?? "").toLowerCase();
+		if (!out.has(field)) out.set(field, value);
+	}
+}
+
+// The family name of each person in a BibTeX name list: the part before the
+// first comma, or else the last word, with a braced group kept whole.
+function familyNames(names: string): string[] {
+	const parts: string[] = [];
+	let from = 0;
+	for (const m of topLevel(names).matchAll(/\s+and\s+/gi)) {
+		parts.push(names.slice(from, m.index));
+		from = m.index + m[0].length;
+	}
+	parts.push(names.slice(from));
+	return parts
+		.map((part) => {
+			const name = part.trim();
+			const flat = topLevel(name);
+			const comma = flat.indexOf(",");
+			return plain(
+				comma >= 0 ? name.slice(0, comma) : name.slice(flat.search(/\S*$/)),
+			);
+		})
+		.filter(Boolean);
+}
+
+// `s` with each brace and everything between braces replaced by `_`, so
+// that commas, spaces and `and` outside braces can be found by position.
+function topLevel(s: string): string {
+	let level = 0;
+	return s.replace(/[\s\S]/g, (c) => {
+		if (c === "{") level++;
+		const inside = level > 0;
+		if (c === "}") level--;
+		return inside ? "_" : c;
+	});
+}
+
+// A field value as plain text: accent commands become accented letters,
+// other commands and braces go, and each run of white space becomes a space.
+function plain(value: string): string {
+	return value
+		.replace(
+			accent,
+			(_, a: string, letter: string) =>
+				`${letter}${String.fromCodePoint(marks[a] as number)}`,
+		)
+		.replace(/\\[A-Za-z]+|\\.|[{}]/g, "")
+		.normalize("NFC")
+		.replace(/\s+/g, " ")
+		.trim();
 }
 
 // Offset of the `}` or `"` that closes the field value opening at `open`,

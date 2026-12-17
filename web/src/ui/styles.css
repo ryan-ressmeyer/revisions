@@ -3026,6 +3026,49 @@ pre.command {
 	font: inherit;
 }
 
+.editor .cm-editor .cm-tooltip.cm-tooltip-autocomplete,
+.editor .cm-editor .cm-tooltip.cm-completionInfo {
+	background: var(--surface);
+	color: var(--text);
+	border: 1px solid var(--border);
+	border-radius: 8px;
+	box-shadow: var(--shadow);
+}
+
+.editor .cm-editor .cm-tooltip-autocomplete > ul {
+	max-height: 16rem;
+	padding: 0.25rem;
+	font-family: var(--mono);
+	font-size: 0.85rem;
+}
+
+.editor .cm-editor .cm-tooltip-autocomplete > ul > li {
+	padding: 0.2rem 0.5rem;
+	border-radius: 5px;
+}
+
+.editor .cm-editor .cm-tooltip-autocomplete > ul > li[aria-selected] {
+	background: var(--accent);
+	color: var(--on-accent);
+}
+
+.editor .cm-editor .cm-completionDetail {
+	margin-left: 1rem;
+	font-family: var(--font);
+	font-style: normal;
+	color: var(--muted);
+}
+
+.editor .cm-editor li[aria-selected] .cm-completionDetail {
+	color: inherit;
+}
+
+.editor .cm-editor .cm-tooltip.cm-completionInfo {
+	max-width: 24rem;
+	padding: 0.4rem 0.7rem;
+	font-size: 0.85rem;
+}
+
 .local-tag {
 	margin-left: 0.5rem;
 	font-size: 0.75rem;

@@ -242,7 +242,7 @@ export interface Plan {
 	prose: Range[];
 }
 
-const headingLevels = new Map(
+export const headingLevels = new Map(
 	[
 		"part",
 		"chapter",
@@ -253,7 +253,7 @@ const headingLevels = new Map(
 		"subparagraph",
 	].map((name, level) => [name, String(level)]),
 );
-const emphasis = new Map<string, MarkClass>([
+export const emphasis = new Map<string, MarkClass>([
 	["emph", "emph"],
 	["textbf", "bold"],
 	["textit", "italic"],
@@ -263,12 +263,12 @@ const emphasis = new Map<string, MarkClass>([
 	["textsuperscript", "superscript"],
 	["textsubscript", "subscript"],
 ]);
-const cites = new Set(
+export const cites = new Set(
 	"cite citep citet citealp citealt parencite textcite autocite footcite citeauthor citeyear Citep Citet Parencite Textcite Autocite".split(
 		" ",
 	),
 );
-const refs = new Set(
+export const refs = new Set(
 	"ref eqref pageref autoref cref Cref nameref lineref".split(" "),
 );
 const lists = new Set(["itemize", "enumerate", "description"]);

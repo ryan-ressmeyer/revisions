@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { fixture } from "../latex/fixture";
-import { bibEntries, bibNames } from "./bib";
+import { bibEntries, bibNames, bibSummaries } from "./bib";
 
 test("the fixture bibliography lists its three entries", () => {
 	const text = fixture("refs.bib");
@@ -77,4 +77,54 @@ test("a field that never closes ends the names without throwing", () => {
 	).toEqual(["Rolfs", "Martin"]);
 	expect(bibNames("")).toEqual([]);
 	expect(bibNames("author = author = {{{")).toEqual([]);
+});
+
+test("summaries give each fixture entry's family names, year and title", () => {
+	expect(bibSummaries(fixture("refs.bib"))).toEqual([
+		{
+			key: "rolfs2009",
+			authors: ["Rolfs"],
+			year: "2009",
+			title: "Microsaccades: Small steps on a long way",
+		},
+		{
+			key: "rucci2015",
+			authors: ["Rucci", "Poletti"],
+			year: "2015",
+			title: "Control and Functions of Fixational Eye Movements",
+		},
+		{
+			key: "engbert2003",
+			authors: ["Engbert", "Kliegl"],
+			year: "2003",
+			title: "Microsaccades uncover the orientation of covert attention",
+		},
+	]);
+});
+
+test("summaries read braces, accents, quotes, dates and editors as plain text", () => {
+	const text = [
+		'@article{a, author = {M{\\"u}ller, Hans and {World Health Organization}',
+		"    and others},",
+		"  title = {{V1} receptive",
+		"           fields}, date = {2019-04-01}}",
+		'@book{b, editor = "van Gogh, Vincent and Paul Gauguin", year = 1888,',
+		'  title = "Letters"}',
+		"@misc{c, note = {author = {Not, Me}, year = {1999}}}",
+	].join("\n");
+	expect(bibSummaries(text)).toEqual([
+		{
+			key: "a",
+			authors: ["Müller", "World Health Organization", "others"],
+			year: "2019",
+			title: "V1 receptive fields",
+		},
+		{
+			key: "b",
+			authors: ["van Gogh", "Gauguin"],
+			year: "1888",
+			title: "Letters",
+		},
+		{ key: "c", authors: [] },
+	]);
 });
