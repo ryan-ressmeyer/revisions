@@ -4,10 +4,12 @@ import {
 	type Completion,
 	type CompletionContext,
 	type CompletionResult,
+	insertCompletionText,
+	pickedCompletion,
 	snippet,
 	startCompletion,
 } from "@codemirror/autocomplete";
-import type { Extension } from "@codemirror/state";
+import type { Extension, Transaction } from "@codemirror/state";
 import { type CompletionItem, completeAt } from "../core/latex/complete";
 import type { SourceFile } from "../core/latex/project";
 import type { Range } from "../core/latex/scan";
@@ -49,13 +51,32 @@ export function completion(config: CompletionConfig): Extension {
 function option(item: CompletionItem): Completion {
 	const { label, detail, info, insert, fields = [], keys } = item;
 	if (insert === undefined) return { label, detail, info };
-	const put = snippet(template(insert, fields));
+	const fill = snippet(template(insert, fields));
 	return {
 		label,
 		detail,
 		info,
 		apply: (view, completion, from, to) => {
-			put(view, completion, from, to);
+			// Plain text first, which the tracked-change filter may wrap in
+			// markup, then the fields over the text where it landed. The snippet
+			// would write the same text again; only its selection and fields
+			// are taken, so the text goes in once and one Undo takes it back.
+			view.dispatch({
+				...insertCompletionText(view.state, insert, from, to),
+				annotations: pickedCompletion.of(completion),
+			});
+			const end = view.state.selection.main.head;
+			const start = end - insert.length;
+			if (view.state.sliceDoc(start, end) === insert) {
+				const editor = {
+					state: view.state,
+					dispatch: (tr: Transaction) => {
+						if (tr.newDoc.eq(tr.startState.doc))
+							view.dispatch({ selection: tr.selection, effects: tr.effects });
+					},
+				};
+				fill(editor, null, start, end);
+			}
 			if (keys) startCompletion(view);
 		},
 	};

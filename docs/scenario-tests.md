@@ -87,6 +87,7 @@ Every Scenario in `specs/overview.md` and then `specs/git-workflow.md`, grouped 
 | Deleting a commented sentence | `web/src/core/changes/track.test.ts: "Deleting a commented sentence: deleting it again with the space before it stays tracked and keeps the comment"`; `web/e2e/rich.spec.ts: "Deleting a commented sentence: deleting it again with the space before it stays tracked and keeps the comment"` |
 | Typing after deleted text | `web/src/core/changes/track.test.ts: "Typing after deleted text: typing in struck-out text goes in as \\added just outside it"`; `web/e2e/rich.spec.ts: "Typing after deleted text: a click at the end of struck-out text and typing gives \\added after it"` |
 | Deletion holding citations and units | `web/src/core/changes/compile.test.ts: "a tracked deletion is struck on each of its lines, across a page break, whatever citations and units it holds"`, `"text deleted inside a comment and the old text of a replacement are struck, and the comment keeps its highlight"`, `"a tracked deletion holding biblatex citations with options compiles and is struck"` (with biber), `"a deletion and a highlight across pages mark only their own lines, not a footnote, a top figure or a page of floats"` (each installed engine) |
+| Command typed by hand | `web/src/core/changes/track.test.ts: "Command typed by hand: letters and a star typed after a command name go in plainly, and letters after \\\\ are tracked"`; `web/e2e/completion.spec.ts: "Command typed by hand: with tracking on, typing \\emph leaves it whole and says it was not tracked"` |
 | Accept all | `web/src/core/changes/changes.test.ts: "Accept all: every tracked change is applied, nested ones included, and comments stay"`; `web/e2e/rich.spec.ts: "Accept all: every tracked change is applied and comments stay"` |
 
 ## Show or hide markup
@@ -131,6 +132,7 @@ Every Scenario in `specs/overview.md` and then `specs/git-workflow.md`, grouped 
 | Reference to another file | `web/src/core/latex/complete.test.ts: "inside a reference's braces, offers the labels of every file"`; `web/e2e/completion.spec.ts: "Reference to another file: meth in the braces of \\ref offers sec:methods from sections/methods.tex"` |
 | Macro arguments | `web/src/core/latex/complete.test.ts: "after a backslash, offers the manuscript's macros with braces for their arguments, named by what the macro does with them"`; `web/e2e/completion.spec.ts: "Macro arguments: choosing \\fig puts in file, caption and label, with file selected, and Tab moves to caption"` |
 | Command then key | `web/src/core/latex/complete.test.ts: "offers the commands the inline view renders, and a citation command opens its keys"`; `web/e2e/completion.spec.ts: "Command then key: choosing \\parencite puts the cursor between its braces and lists the citation keys"` |
+| Tracked completion | `web/src/core/changes/track.test.ts: "Tracked completion: the partial name goes and the command is one \\added"`; `web/e2e/completion.spec.ts: "Tracked completion: choosing \\fig with tracking on gives one \\added, Tab still moves to caption, and one Undo leaves \\fi"` |
 
 ## Colour scheme
 

@@ -2,6 +2,8 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Page } from "@playwright/test";
 import {
+	approvePreamble,
+	confirmAuthor,
 	editorText,
 	expect,
 	openPaper,
@@ -138,4 +140,51 @@ test("Command then key: choosing \\parencite puts the cursor between its braces 
 	expect(await editorText(page)).toContain(
 		"As reported \\parencite{rolfs2009}",
 	);
+});
+
+/** Turns Track changes on, answering the author and preamble dialogs, and
+ * puts the cursor back at the end of the line holding `text`. */
+async function startTracking(page: Page, text: string) {
+	await page.getByRole("button", { name: "Track changes" }).click();
+	await confirmAuthor(page);
+	await approvePreamble(page);
+	await expect(
+		page.getByRole("button", { name: "Track changes" }),
+	).toHaveAttribute("aria-pressed", "true");
+	await editor(page).getByText(text).click();
+	await page.keyboard.press("End");
+}
+
+test("Command typed by hand: with tracking on, typing \\emph leaves it whole and says it was not tracked", async ({
+	page,
+	server,
+}) => {
+	await openWith(page, server, "Words follow.", { source: true });
+	await startTracking(page, "Words follow.");
+	await page.keyboard.type("\\emph");
+	await page.keyboard.press("Escape");
+	await expect(page.getByText(/That edit was not tracked/)).toBeVisible();
+	expect(await editorText(page)).toContain("Words follow.\\emph\n");
+});
+
+test("Tracked completion: choosing \\fig with tracking on gives one \\added, Tab still moves to caption, and one Undo leaves \\fi", async ({
+	page,
+	server,
+}) => {
+	await openWith(page, server, "Figures follow.", {
+		preamble: fig,
+		source: true,
+	});
+	await startTracking(page, "Figures follow.");
+	await page.keyboard.type("\\fi");
+	await expect(options(page).first()).toHaveText(/^\\fig/);
+	await choose(page);
+	expect(await selected(page)).toBe("file");
+	expect(await editorText(page)).toContain(
+		"Figures follow.\\added[id=GH]{\\fig{file}{caption}{label}}\n",
+	);
+	await page.keyboard.press("Tab");
+	expect(await selected(page)).toBe("caption");
+	await page.keyboard.press("ControlOrMeta+z");
+	expect(await editorText(page)).toContain("Figures follow.\\fi\n");
 });

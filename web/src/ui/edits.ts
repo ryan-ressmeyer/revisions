@@ -4,7 +4,7 @@
 import { EditorState, type Extension, Transaction } from "@codemirror/state";
 import type { Edit } from "../core/changes/changes";
 import { changeMarkup, guardEdit } from "../core/changes/guard";
-import { trackEdit } from "../core/changes/track";
+import { trackCompletion, trackEdit } from "../core/changes/track";
 import { joinSoftBreak } from "../core/latex/plan";
 
 /**
@@ -57,7 +57,10 @@ export function editFilter(
 		if (authorId && out?.edits.length !== 0) {
 			// One guarded edit may be another character, as Backspace beside
 			// hidden markup gives; several are the pieces trackEdit finds too.
-			const tracked = trackEdit(
+			const track = tr.isUserEvent("input.complete")
+				? trackCompletion
+				: trackEdit;
+			const tracked = track(
 				text,
 				(out?.edits.length === 1 && out.edits[0]) || edit,
 				authorId,

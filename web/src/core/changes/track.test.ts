@@ -3,7 +3,7 @@ import { findChanges } from "../latex/changes";
 import { fixture } from "../latex/fixture";
 import { acceptAll, applyEdits, type Edit, rejectAll } from "./changes";
 import { changeMarkup } from "./guard";
-import { trackEdit } from "./track";
+import { trackCompletion, trackEdit } from "./track";
 
 const main = fixture("main.tex");
 
@@ -379,4 +379,76 @@ test("Typing after deleted text: typing in struck-out text goes in as \\added ju
 	expect(type(at(text, "own}") + 3).out).toContain(
 		"\\deleted[id=RR]{own}\\added[id=RR]{X}.",
 	);
+});
+
+// Keystrokes from `cursor`, each tracked when it can be, as the editor does.
+function typeEach(text: string, cursor: number, word: string) {
+	const tracked: boolean[] = [];
+	for (const key of word) {
+		const r = track(text, { from: cursor, to: cursor, insert: key });
+		tracked.push(r.tracked);
+		text = r.out;
+		cursor = r.cursor;
+	}
+	return { text, tracked };
+}
+
+test("Command typed by hand: letters and a star typed after a command name go in plainly, and letters after \\\\ are tracked", () => {
+	const text = "\\begin{document}\nWe saw it. \n\\end{document}";
+	const end = at(text, " \n") + 1;
+	const emph = typeEach(text, end, "\\emph");
+	expect(emph.text).toContain("We saw it. \\emph\n");
+	expect(emph.tracked).toEqual([false, false, false, false, false]);
+	const star = typeEach(text, end, "\\section*");
+	expect(star.text).toContain("We saw it. \\section*\n");
+	// `\\` ends a line; the letters after it are text.
+	const broken = "\\begin{document}\nLine\\\\\n\\end{document}";
+	const words = typeEach(broken, at(broken, "\\\\\n") + 2, "next");
+	expect(words.text).toContain("Line\\\\\\added[id=RR]{next}\n");
+	expect(words.tracked).toEqual([true, true, true, true]);
+});
+
+test("Tracked completion: the partial name goes and the command is one \\added", () => {
+	// Completes the first `query` in `text`, or its first `length` characters.
+	const complete = (
+		text: string,
+		query: string,
+		insert: string,
+		length = query.length,
+	) => {
+		const from = at(text, query);
+		const r = trackCompletion(text, { from, to: from + length, insert }, "RR");
+		return { ...r, out: applyEdits(text, r.edits) };
+	};
+	const doc = (body: string) => `\\begin{document}\n${body}\n\\end{document}`;
+	const fig = "\\fig{file}{caption}{label}";
+
+	const fresh = complete(doc("See \\fi here."), "\\fi", fig);
+	expect(fresh.tracked).toBe(true);
+	expect(fresh.out).toBe(doc(`See \\added[id=RR]{${fig}} here.`));
+	expect(fresh.cursor).toBe(at(fresh.out, "} here."));
+	// A backslash alone, as Ctrl-Space after it leaves.
+	expect(complete(doc("See \\ here."), "\\ here", fig, 1).out).toBe(
+		doc(`See \\added[id=RR]{${fig}} here.`),
+	);
+	// Within the author's own addition, the text changes in place.
+	expect(
+		complete(doc("See \\added[id=RR]{a \\fi} here."), "\\fi", fig).out,
+	).toBe(doc(`See \\added[id=RR]{a ${fig}} here.`));
+	// A key goes in as typing it would: in place in the author's addition.
+	const key = complete(
+		doc("See \\added[id=RR]{\\citep{ru}} here."),
+		"ru",
+		"rucci2015",
+	);
+	expect(key.tracked).toBe(true);
+	expect(key.out).toBe(doc("See \\added[id=RR]{\\citep{rucci2015}} here."));
+	// A command that has arguments is not a partial name to drop.
+	const emph = complete(doc("See \\emph{x} here."), "\\emph", "\\emph{}");
+	expect(emph.tracked).toBe(false);
+	expect(emph.out).toBe(doc("See \\emph{}{x} here."));
+	// Where nothing can be tracked, the completion goes in plainly.
+	const math = complete(doc("See $\\al$ here."), "\\al", "\\alpha");
+	expect(math.tracked).toBe(false);
+	expect(math.out).toBe(doc("See $\\alpha$ here."));
 });

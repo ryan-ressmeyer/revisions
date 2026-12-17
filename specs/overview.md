@@ -284,7 +284,7 @@ Revisions SHALL use the author ID from its settings for `changes` markup, sugges
 
 Tracked changes SHALL be off by default and SHALL be toggled per session. While tracking is on, insertions, deletions, and replacements SHALL be written as `\added`, `\deleted`, and `\replaced`. Each tracked change SHALL offer Accept and Reject, and the editor SHALL offer Accept all and Reject all.
 
-In Rich text, a selection that crosses or holds comments and other tracked changes SHALL be tracked one visible piece at a time: text becomes `\deleted`, text already deleted stays as it is, the author's own inserted text is removed, and every comment and every other author's change keeps its markup. When a piece cannot be tracked, the whole edit SHALL go in plainly, as any edit that cannot be tracked does. Typing in deleted text, or in the old text of a replacement, SHALL be written as `\added` just outside it: before it when the cursor is at its start, after it otherwise [31].
+In Rich text, a selection that crosses or holds comments and other tracked changes SHALL be tracked one visible piece at a time: text becomes `\deleted`, text already deleted stays as it is, the author's own inserted text is removed, and every comment and every other author's change keeps its markup. When a piece cannot be tracked, the whole edit SHALL go in plainly, as any edit that cannot be tracked does. Typing in deleted text, or in the old text of a replacement, SHALL be written as `\added` just outside it: before it when the cursor is at its start, after it otherwise [31]. A letter or star typed just after a command's name lengthens the name, so it SHALL go in plainly, as any edit that cannot be tracked does, and a command typed by hand is therefore never split by markup. Choosing the command from the completion list tracks it instead [40].
 
 In the PDF, deleted text and the old text of a replacement SHALL be struck through on each line they span, across line and page breaks. A tracked deletion SHALL never stop a build that would succeed without it, whatever citations, units or macros it holds. The strike SHALL mark only the deleted text's own lines, never a footnote, a float, or a page of floats beside them. It SHALL live in the layout block of Revisions' preamble lines and apply only to the default deleted markup of `changes` [32].
 
@@ -307,6 +307,11 @@ In the PDF, deleted text and the old text of a replacement SHALL be struck throu
 
 - WHEN tracking is on and the user clicks at the end of struck-out text and types
 - THEN the typing is recorded as `\added` after the `\deleted`, not inside it
+
+#### Scenario: Command typed by hand
+
+- WHEN tracking is on and the user types `\emph` one key at a time in a paragraph
+- THEN the source holds `\emph` whole, with no markup inside its name, and Revisions says the edit was not tracked
 
 #### Scenario: Deletion holding citations and units
 
@@ -440,7 +445,7 @@ A citation SHALL show its key, the family names of its authors with its year, as
 
 A macro that stands for plain text or a number SHALL show its value, and any other macro SHALL show its definition while selected. Choosing a command SHALL insert it with a pair of braces for each argument it requires and put the cursor in the first pair. Tab SHALL then move to each following argument and, after the last, past the command. An argument the macro uses as the file of an `\includegraphics`, or as the whole text of a `\caption` or `\label`, SHALL hold the word `file`, `caption`, or `label`, selected so that typing replaces it. Choosing a citation or reference command SHALL open the list of keys or labels at once. A macro without arguments SHALL be left out once its whole name is typed, so that Enter after it starts a new line.
 
-The list SHALL open as the user types and on Ctrl-Space. Enter or a click SHALL choose the selected completion, and Escape SHALL close the list. [NEEDS CLARIFICATION: How should a completion go in while tracking is on? Typing a command with tracking on already goes wrong: the backslash and first letter go in plainly and each later letter is wrapped in `\added` after them, as in `\f\added[id=GH]{i}`, which breaks the command. A completion that replaces such a plain partial name is recorded as `\replaced{\fig{…}}{\fi}`, whose old text would stop the build.]
+The list SHALL open as the user types and on Ctrl-Space. Enter or a click SHALL choose the selected completion, and Escape SHALL close the list. A completion SHALL go in as an ordinary edit, recorded as a tracked change while tracking is on, and one Undo SHALL take it back whole. While tracking is on, a chosen command SHALL replace the partial name typed before it without recording that name, which went in plainly, and SHALL be recorded as one `\added`. Inside it, Tab SHALL still move between the arguments, and a citation or reference command SHALL still open its list [40].
 
 #### Scenario: Citation by author and year
 
@@ -466,6 +471,11 @@ The list SHALL open as the user types and on Ctrl-Space. Enter or a click SHALL 
 
 - WHEN the user types `\parenc` and chooses `\parencite`
 - THEN the source holds `\parencite{}` with the cursor between the braces, and the list offers the citation keys
+
+#### Scenario: Tracked completion
+
+- WHEN tracking is on, the manuscript defines `\fig` as above, and the user types `\fi` and chooses `\fig`
+- THEN the source holds `\added[id=GH]{\fig{file}{caption}{label}}` with `file` selected, Tab selects `caption`, and one Undo then leaves `\fi`
 
 ### Requirement: Colour scheme
 
@@ -859,7 +869,6 @@ Overleaf also checks spelling in the browser with Hunspell and offers correction
 ## Unresolved questions
 
 - [NEEDS CLARIFICATION: How a kamaji-hosted share page would reach collaborators outside the tailnet. Deferred.]
-- [NEEDS CLARIFICATION: How a completion, and a command typed by hand, should go in while tracking is on. See Completion while typing.]
 
 ## Sources
 
@@ -902,4 +911,4 @@ Overleaf also checks spelling in the browser with Hunspell and offers correction
 - [37] `notes/grill-merge-branches-01.md`. Interview on merging one branch into another with Merge…, 2026-12-10.
 - [38] The owner's report of 2026-12-16 that a comment could not be added to a figure caption, and that a figure placed through `\manuscriptfiguresplit`, which passes its file, first caption and label on to `\manuscriptfigure`, did not show in the inline view. Both came from reading a macro's body only for its own `\includegraphics`, `\caption`, and `\label`, and from comments not reading the manuscript's macros at all. The owner asked for one fix across the project.
 - [39] The owner's report of 2026-12-16 that, offline, the notice that GitHub could not be reached was larger than the top bar's crossed-out cloud and could not be dismissed, and the owner's choice that it may show once when the page loads.
-- [40] The owner's request of 2026-12-16 for completion while writing a citation or a macro, extended at the owner's choice to reference labels, and the owner's approval of the same day of a plan that rewords the non-goal on reference management so that `.bib` files are read to complete citations as well as to validate them.
+- [40] The owner's request of 2026-12-16 for completion while writing a citation or a macro, extended at the owner's choice to reference labels, and the owner's approval of the same day of a plan that rewords the non-goal on reference management so that `.bib` files are read to complete citations as well as to validate them. Building it showed that typing a command while tracking is on split its name with markup, as in `\f\added[id=GH]{i}`. The owner chose that a command typed by hand go in plainly and that a chosen completion be tracked as one addition, over never tracking new commands or offering no completions while tracking.

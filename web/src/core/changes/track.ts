@@ -81,6 +81,53 @@ export function trackEdit(
 	return { edits: diff(text, out), cursor: last.cursor, tracked: true };
 }
 
+/**
+ * {@link trackEdit} for a completion chosen from the list. The partial
+ * command name it replaces, which `trackEdit` let go in plainly, goes
+ * without a trace, and the completion is tracked as if typed in its place.
+ * Any other completion, such as a citation key, is tracked as the edit.
+ */
+export function trackCompletion(
+	text: string,
+	edit: Edit,
+	authorId: string,
+	forward = false,
+	hidden: readonly Range[] = [],
+): TrackedEdit {
+	const { from, to, insert } = edit;
+	const backslashes = /\\*$/.exec(text.slice(Math.max(0, from - 100), from));
+	const partial =
+		/^\\[A-Za-z]*$/.test(text.slice(from, to)) &&
+		(backslashes?.[0].length ?? 0) % 2 === 0 &&
+		!/^[{[*]/.test(text.slice(to, to + 1));
+	if (!partial) return trackEdit(text, edit, authorId, forward, hidden);
+	const rest = text.slice(0, from) + text.slice(to);
+	const gap = to - from;
+	const r = trackEdit(
+		rest,
+		{ from, to: from, insert },
+		authorId,
+		forward,
+		hidden.map((h) =>
+			h.from >= to ? { from: h.from - gap, to: h.to - gap } : h,
+		),
+	);
+	return {
+		edits: diff(text, applyEdits(rest, r.edits)),
+		cursor: r.cursor,
+		tracked: r.tracked,
+	};
+}
+
+// Whether `insert` at `at` lengthens the name of the command that ends
+// there, as typing a command one key at a time does: wrapped in markup, it
+// would end the name instead.
+function lengthensName(text: string, at: number, insert: string): boolean {
+	if (!/^[A-Za-z*]/.test(insert)) return false;
+	const name = /(\\+)[A-Za-z]*$/.exec(text.slice(Math.max(0, at - 100), at));
+	return (name?.[1]?.length ?? 0) % 2 === 1;
+}
+
 // The parts of `edit` outside `hidden` (sorted), with the inserted text in
 // the first; the edit itself when nothing in it is hidden or all of it is.
 function pieces(edit: Edit, hidden: readonly Range[]): Edit[] {
@@ -180,6 +227,7 @@ function track(
 			return inOwn(text, prev, { from: at, to: at, insert }, me, forward);
 		}
 	}
+	if (lengthensName(text, from, insert)) return undefined;
 	if (whyNotWrap(text, edit, "track")) return undefined;
 	if (from === to) {
 		const head = `\\added[id=${me}]{`;
