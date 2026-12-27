@@ -180,12 +180,22 @@ In the inline view, a single line break between two lines of running prose SHALL
 
 ### Requirement: Responsive inline view
 
-The inline view SHALL stay responsive on a manuscript of the size of a full journal article, with long paragraphs on single lines and hundreds of formulas. Opening a project SHALL show the open file's text before the other files of the project load. A disk check that finds nothing changed SHALL redraw nothing, and a formula or figure SHALL be drawn once and reused when it scrolls back into view [8].
+The inline view SHALL stay responsive on a manuscript of the size of a full journal article, with long paragraphs on single lines and hundreds of formulas. Opening a project SHALL show the open file's text before the other files of the project load. A disk check that finds nothing changed SHALL redraw nothing, and a formula or figure SHALL be drawn once and reused when it scrolls back into view [8]. When the disk check finds that a figure's file was replaced, added, or removed, the inline view, the enlarged figure, and the read-only view of the file SHALL follow without reloading the page, and a replaced figure SHALL keep its old picture until the new one is ready, so that the text around it does not jump [41].
 
 #### Scenario: Quiet disk check
 
 - WHEN the disk check runs and no file has changed
 - THEN the inline view redraws no rendered formula, citation, or figure
+
+#### Scenario: Figure replaced on disk
+
+- WHEN a script writes a new version of `figures/plot.pdf` while the inline view shows that figure
+- THEN the next disk check shows the new version in the same place, and the old picture stays up until then
+
+#### Scenario: Figure created while the manuscript is open
+
+- WHEN the inline view says that `figures/late.pdf` is not found and that file is then written
+- THEN the next disk check shows the figure in place of the message
 
 ### Requirement: Comments as `changes` macros
 
@@ -912,3 +922,4 @@ Overleaf also checks spelling in the browser with Hunspell and offers correction
 - [38] The owner's report of 2026-12-16 that a comment could not be added to a figure caption, and that a figure placed through `\manuscriptfiguresplit`, which passes its file, first caption and label on to `\manuscriptfigure`, did not show in the inline view. Both came from reading a macro's body only for its own `\includegraphics`, `\caption`, and `\label`, and from comments not reading the manuscript's macros at all. The owner asked for one fix across the project.
 - [39] The owner's report of 2026-12-16 that, offline, the notice that GitHub could not be reached was larger than the top bar's crossed-out cloud and could not be dismissed, and the owner's choice that it may show once when the page loads.
 - [40] The owner's request of 2026-12-16 for completion while writing a citation or a macro, extended at the owner's choice to reference labels, and the owner's approval of the same day of a plan that rewords the non-goal on reference management so that `.bib` files are read to complete citations as well as to validate them. Building it showed that typing a command while tracking is on split its name with markup, as in `\f\added[id=GH]{i}`. The owner chose that a command typed by hand go in plainly and that a chosen completion be tracked as one addition, over never tracking new commands or offering no completions while tracking.
+- [41] The owner's report of 2026-12-27 that a figure regenerated on disk kept its old picture in the inline view until the browser was refreshed, while the enlarged figure showed the new one, and the owner's approval of the same day of a plan that tells versions of a figure apart by size and modification time, over reading every image to hash it. Reproducing it showed that a figure file created while the manuscript was open did not appear either.

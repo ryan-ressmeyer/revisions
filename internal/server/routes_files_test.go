@@ -116,8 +116,8 @@ type projectBody struct {
 	Engine          string
 	Words           []string
 	Files           []struct {
-		Path, Kind string
-		Size       int64
+		Path, Kind     string
+		Size, Modified int64
 	}
 }
 
@@ -538,6 +538,40 @@ func TestStateTreeChangesWhenFilesComeAndGo(t *testing.T) {
 	os.Remove(filepath.Join(root, "figures", "new.pdf"))
 	if poll() != first {
 		t.Error("removing the figure did not bring the tree back")
+	}
+}
+
+// Scenario: Figure replaced on disk, the server's half. The poll reports a
+// replaced image even when its size stays the same, and R/project tells the
+// two versions apart.
+func TestStateTreeChangesWhenAnImageIsReplaced(t *testing.T) {
+	s := newTestServer(t)
+	root := fixtureRepo(t, s, map[string]string{"figures/plot.pdf": "%PDF one"})
+	age(t, root)
+	look := func() (tree string, modified int64) {
+		tree = decode[stateBody](t, api(t, s, "GET", R+"/state", nil)).Tree
+		for _, f := range decode[projectBody](t, api(t, s, "GET", R+"/project", nil)).Files {
+			if f.Path == "figures/plot.pdf" {
+				modified = f.Modified
+			}
+		}
+		return tree, modified
+	}
+
+	tree, modified := look()
+	if again, _ := look(); again != tree {
+		t.Error("the tree changed with nothing replaced")
+	}
+	if info, _ := os.Stat(filepath.Join(root, "figures", "plot.pdf")); modified != info.ModTime().UnixMilli() {
+		t.Errorf("modified = %d, want %d", modified, info.ModTime().UnixMilli())
+	}
+	writeFiles(t, root, map[string]string{"figures/plot.pdf": "%PDF two"})
+	newTree, newModified := look()
+	if newTree == tree {
+		t.Error("a replaced figure did not change the tree")
+	}
+	if newModified <= modified {
+		t.Errorf("modified went from %d to %d", modified, newModified)
 	}
 }
 

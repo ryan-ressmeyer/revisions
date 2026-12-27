@@ -23,10 +23,11 @@ var ErrBadEntry = errors.New("not an entry-file candidate")
 
 // File is one regular file of the working tree.
 type File struct {
-	Path    string `json:"path"` // relative to the repository root, forward slashes
-	Kind    string `json:"kind"` // "text", "image", or "other"
-	Size    int64  `json:"size"`
-	modTime time.Time
+	Path     string `json:"path"` // relative to the repository root, forward slashes
+	Kind     string `json:"kind"` // "text", "image", or "other"
+	Size     int64  `json:"size"`
+	Modified int64  `json:"modified"` // modification time in ms since 1970
+	modTime  time.Time
 }
 
 // Project describes a clone: its files, the document to build, and the engine.
@@ -86,7 +87,7 @@ func listFiles(root string) ([]File, error) {
 		if err != nil || !info.Mode().IsRegular() {
 			continue
 		}
-		files = append(files, File{Path: name, Kind: Kind(name, info.Size()), Size: info.Size(), modTime: info.ModTime()})
+		files = append(files, File{Path: name, Kind: Kind(name, info.Size()), Size: info.Size(), Modified: info.ModTime().UnixMilli(), modTime: info.ModTime()})
 	}
 	return files, nil
 }
@@ -390,12 +391,18 @@ func (p Project) Fingerprint() string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-// Tree identifies the file list: the path and kind of every file. Unlike the
-// fingerprint, an edit to a file leaves it unchanged.
+// Tree identifies the file list: the path and kind of every file, and the
+// size and modification time of every image, so that a figure replaced on disk
+// changes it. Unlike the fingerprint, an edit to any other file leaves it
+// unchanged.
 func (p Project) Tree() string {
 	h := sha256.New()
 	for _, f := range p.Files {
-		fmt.Fprintf(h, "%q %s\n", f.Path, f.Kind)
+		fmt.Fprintf(h, "%q %s", f.Path, f.Kind)
+		if f.Kind == "image" {
+			fmt.Fprintf(h, " %d %d", f.Size, f.Modified)
+		}
+		fmt.Fprintln(h)
 	}
 	return hex.EncodeToString(h.Sum(nil))
 }

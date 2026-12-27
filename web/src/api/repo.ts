@@ -12,6 +12,8 @@ export interface ProjectFile {
 	path: string;
 	kind: "text" | "image" | "other";
 	size: number;
+	/** Modification time in ms since 1970. */
+	modified: number;
 }
 
 export interface Project {
@@ -69,7 +71,7 @@ export type BuildState =
 export interface RepoState {
 	/** SHA-256 of every text file up to 2 MiB. */
 	hashes: Record<string, string>;
-	/** Changes when a file is added or removed, not when one is edited. */
+	/** Changes when a file is added or removed or an image is replaced, not when another file is edited. */
 	tree: string;
 	build: { state: BuildState; pdfVersion: number; stale: boolean };
 	git: {

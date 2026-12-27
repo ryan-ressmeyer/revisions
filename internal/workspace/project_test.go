@@ -72,12 +72,12 @@ func TestProjectListsTrackedAndUntrackedFilesWithKinds(t *testing.T) {
 	}
 	png, _ := os.Stat(filepath.Join(root, "figures", "trace.png"))
 	want := map[string]File{
-		".gitignore":           {".gitignore", "text", 13, time.Time{}},
-		"Makefile":             {"Makefile", "other", 5, time.Time{}},
-		"draft.tex":            {"draft.tex", "text", 9, time.Time{}},
-		"figures/plot.pdf":     {"figures/plot.pdf", "image", 8, time.Time{}},
-		"figures/trace.png":    {"figures/trace.png", "image", png.Size(), time.Time{}},
-		"huge.tex":             {"huge.tex", "other", 2<<20 + 1, time.Time{}}, // over 2 MiB
+		".gitignore":           {".gitignore", "text", 13, 0, time.Time{}},
+		"Makefile":             {"Makefile", "other", 5, 0, time.Time{}},
+		"draft.tex":            {"draft.tex", "text", 9, 0, time.Time{}},
+		"figures/plot.pdf":     {"figures/plot.pdf", "image", 8, 0, time.Time{}},
+		"figures/trace.png":    {"figures/trace.png", "image", png.Size(), 0, time.Time{}},
+		"huge.tex":             {"huge.tex", "other", 2<<20 + 1, 0, time.Time{}}, // over 2 MiB
 		"main.tex":             got["main.tex"],
 		"refs.bib":             got["refs.bib"],
 		"sections/methods.tex": got["sections/methods.tex"],

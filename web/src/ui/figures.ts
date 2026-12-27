@@ -2,7 +2,7 @@
 // API client (with the token) and are shown through blob URLs.
 import { getDocument } from "pdfjs-dist";
 import type { RepoId } from "../api/client";
-import { getFile } from "../api/repo";
+import { getFile, type ProjectFile } from "../api/repo";
 
 const types: Record<string, string> = {
 	png: "image/png",
@@ -12,24 +12,39 @@ const types: Record<string, string> = {
 	svg: "image/svg+xml",
 };
 
-// ponytail: cached by path for the page's lifetime; a figure replaced on
-// disk shows its old version until the page is reloaded. Key by the file's
-// hash once `GET R/state` reports hashes for images.
-const cache = new Map<string, Promise<string>>();
+/**
+ * Tells one version of a file from the next without reading it. A change that
+ * keeps both the size and the modification time is not seen.
+ */
+export const fileVersion = (f: ProjectFile) => `${f.size} ${f.modified}`;
+
+// The version of each figure asked for last. Callers ask only for the version
+// the project was last loaded with, so an older one is never asked for again.
+const cache = new Map<string, { version: string; url: Promise<string> }>();
 
 /**
  * A URL showing the figure at `path`: its own bytes for PNG, JPEG, GIF and
  * SVG, or the first page of a PDF drawn to a PNG. Rejects for other formats.
+ * The URL of an older `version` stops working once the new one is ready; an
+ * image already showing it keeps its picture.
  */
-export function figureUrl(id: RepoId, path: string): Promise<string> {
+export function figureUrl(
+	id: RepoId,
+	path: string,
+	version: string,
+): Promise<string> {
 	const key = `${id}\n${path}`;
-	let url = cache.get(key);
-	if (!url) {
-		url = load(id, path);
-		url.catch(() => cache.delete(key));
-		cache.set(key, url);
-	}
-	return url;
+	const old = cache.get(key);
+	if (old?.version === version) return old.url;
+	const entry = { version, url: load(id, path) };
+	cache.set(key, entry);
+	entry.url.then(
+		() => old?.url.then(URL.revokeObjectURL, () => {}),
+		() => {
+			if (cache.get(key) === entry) cache.delete(key);
+		},
+	);
+	return entry.url;
 }
 
 async function load(id: RepoId, path: string): Promise<string> {

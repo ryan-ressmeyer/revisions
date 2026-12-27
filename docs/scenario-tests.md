@@ -50,6 +50,8 @@ Every Scenario in `specs/overview.md` and then `specs/git-workflow.md`, grouped 
 | Scenario | Test |
 |---|---|
 | Quiet disk check | `web/e2e/rich.spec.ts: "Large manuscript: a quiet poll redraws nothing, and scrolling stays quick"` |
+| Figure replaced on disk | `internal/server/routes_files_test.go: TestStateTreeChangesWhenAnImageIsReplaced`; `web/e2e/rich.spec.ts: "Figures: a figure replaced on disk is redrawn in place, inline, enlarged and in its preview, without a reload"` |
+| Figure created while the manuscript is open | `web/e2e/rich.spec.ts: "Figures: a figure file created while the manuscript is open appears without a reload"` |
 
 ## Comments as `changes` macros
 

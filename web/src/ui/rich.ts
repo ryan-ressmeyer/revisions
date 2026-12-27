@@ -44,9 +44,9 @@ export interface RichConfig {
 	entry: string;
 	/** The project's other `.tex` and `.bib` files, as last loaded. */
 	sources: () => readonly SourceFile[];
-	/** Every file path in the repository. */
-	repoFiles: () => ReadonlySet<string>;
-	/** A URL for an image of a repository file, or a rejection. */
+	/** Every file path in the repository, with its `fileVersion`. */
+	repoFiles: () => ReadonlyMap<string, string>;
+	/** A URL for an image of a repository file as it is now, or a rejection. */
 	figure: (path: string) => Promise<string>;
 	/** Show the figure at a repository path enlarged, on a click. */
 	enlarge: (path: string) => void;
@@ -196,11 +196,12 @@ function decoration(
 					config.repoFiles(),
 					index.graphicsPaths,
 				);
-				if (resolved) prefetch(resolved, config.figure);
+				if (resolved) prefetch(resolved, config);
 				return Decoration.replace({
 					widget: new FigureWidget(
 						w.path,
 						resolved,
+						resolved && config.repoFiles().get(resolved),
 						config.figure,
 						config.enlarge,
 					),
@@ -514,73 +515,98 @@ function tableDOM(w: Extract<Widget, { kind: "table" }>): HTMLElement {
 // drawing a PDF figure (pdf.js paints on the main thread) does not stall
 // scrolling when the figure first comes into view.
 let queue: Promise<unknown> = Promise.resolve();
-function prefetch(path: string, load: (path: string) => Promise<string>) {
-	if (figures.has(path)) return;
+function prefetch(path: string, config: RichConfig) {
+	if (figures.get(path)?.version === config.repoFiles().get(path)) return;
 	queue = queue
 		.then(() => new Promise((r) => requestIdleCallback(r, { timeout: 2000 })))
-		.then(() => load(path))
-		.then(async (url) => {
+		.then(async () => {
+			const version = config.repoFiles().get(path);
+			const url = await config.figure(path);
 			// Decoded once here, the image is ready the moment a widget shows it.
 			const img = new Image();
 			img.src = url;
 			await img.decode();
-			if (!figures.has(path)) figures.set(path, { url, height: 0 });
+			const had = figures.get(path);
+			if (had?.version !== version)
+				figures.set(path, { version, url, height: had?.height ?? 0 });
 		})
 		.catch(() => {});
 }
 
 // Figure URLs that have loaded, so a figure scrolled back into view is
-// drawn at once, and the height it had, for the estimate off screen.
-const figures = new Map<string, { url: string; height: number }>();
+// drawn at once, and the height it had, for the estimate off screen. The URL
+// serves only its own version of the file; the height is a fair guess for the
+// next one too.
+const figures = new Map<
+	string,
+	{ version: string | undefined; url: string; height: number }
+>();
 
 class FigureWidget extends WidgetType {
 	constructor(
 		readonly written: string,
 		readonly resolved: string | undefined,
+		/** The version of the file at `resolved`. */
+		readonly version: string | undefined,
 		readonly load: (path: string) => Promise<string>,
 		readonly enlarge: (path: string) => void,
 	) {
 		super();
 	}
 	override eq(other: FigureWidget) {
+		return this.sameFile(other) && other.version === this.version;
+	}
+	private sameFile(other: FigureWidget) {
 		return other.written === this.written && other.resolved === this.resolved;
 	}
 	toDOM(view: EditorView) {
 		const box = el("div", "rich-figure");
+		this.draw(box, view);
+		return box;
+	}
+	// A new version of the file: the old picture stays until the new one is
+	// ready, so the text around it does not move.
+	override updateDOM(box: HTMLElement, view: EditorView, from: FigureWidget) {
+		if (!this.sameFile(from)) return false;
+		this.draw(box, view);
+		return true;
+	}
+	private draw(box: HTMLElement, view: EditorView) {
+		const { resolved, version } = this;
+		// A slower load of an older version must not replace this one.
+		box.dataset.version = version;
+		const current = () => box.dataset.version === version;
 		const placeholder = (why: string) => {
 			const p = el("div", "rich-figure-missing");
 			p.append(el("span", "", why), el("code", "", this.written));
 			box.replaceChildren(p);
 		};
-		const resolved = this.resolved;
-		if (!resolved) {
-			placeholder("Figure file not found:");
-			return box;
-		}
+		if (!resolved) return placeholder("Figure file not found:");
 		const show = (url: string) => {
-			const img = document.createElement("img");
+			if (!current()) return;
+			// An image element given a new source shows its old picture until the
+			// new one has loaded, so the one in place is kept.
+			const old = box.querySelector("img");
+			const img = old ?? document.createElement("img");
 			img.alt = this.written;
-			img.src = url;
 			img.title = "Click to enlarge";
-			img.addEventListener("click", () => this.enlarge(resolved));
-			img.addEventListener("load", () => {
-				figures.set(resolved, { url, height: box.offsetHeight });
+			img.onclick = () => this.enlarge(resolved);
+			img.onload = () => {
+				figures.set(resolved, { version, url, height: box.offsetHeight });
 				view.requestMeasure();
-			});
+			};
+			img.src = url;
 			box.classList.remove("loading");
-			box.replaceChildren(img);
+			if (!old) box.replaceChildren(img);
 		};
 		const ready = figures.get(resolved);
-		if (ready) {
-			show(ready.url);
-			return box;
-		}
-		box.classList.add("loading");
+		if (ready && ready.version === version) return show(ready.url);
+		if (!box.querySelector("img")) box.classList.add("loading");
 		this.load(resolved).then(show, () => {
+			if (!current()) return;
 			box.classList.remove("loading");
 			placeholder("This figure cannot be shown here:");
 		});
-		return box;
 	}
 	override get estimatedHeight() {
 		return (this.resolved && figures.get(this.resolved)?.height) || 200;

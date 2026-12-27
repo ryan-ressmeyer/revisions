@@ -231,7 +231,7 @@ const graphicsExtensions = [
 export function resolveGraphicsPath(
 	path: string,
 	fromFile: string,
-	repoFiles: ReadonlySet<string>,
+	repoFiles: Pick<ReadonlySet<string>, "has">,
 	graphicsPaths: readonly string[] = [],
 ): string | undefined {
 	const found = findUp(path, fromFile, graphicsExtensions, repoFiles);
@@ -251,7 +251,7 @@ function findUp(
 	target: string,
 	fromFile: string,
 	extensions: readonly string[],
-	paths: ReadonlySet<string>,
+	paths: Pick<ReadonlySet<string>, "has">,
 ): string | undefined {
 	if (!target) return undefined;
 	for (let dir = dirname(fromFile); ; dir = dirname(dir)) {

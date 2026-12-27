@@ -74,7 +74,7 @@ import { editFilter } from "./edits";
 import { explain, isCode } from "./errors";
 import { FigureZoom } from "./FigureZoom";
 import { FileTree } from "./FileTree";
-import { figureUrl } from "./figures";
+import { figureUrl, fileVersion } from "./figures";
 import { loadFile, openFileSync } from "./files";
 import {
 	CloudOff,
@@ -231,6 +231,7 @@ export function ProjectView({
 	const store = useMemo(createEditorStore, []);
 	const {
 		files: sourceFiles,
+		versions,
 		paths: repoPaths,
 		version: sourcesVersion,
 	} = useProjectSources(id, project, repoState, file !== null);
@@ -258,11 +259,10 @@ export function ProjectView({
 	const listed = useRef<readonly string[]>([]);
 	listed.current = project?.words ?? [];
 	const projectWords = useCallback(() => listed.current, []);
-	const wordsKey = project?.words.join("\n");
+	// The project carries the words list and the version of every figure.
 	useEffect(() => {
-		if (wordsKey !== undefined)
-			view.current?.dispatch({ effects: refreshRich.of(null) });
-	}, [wordsKey]);
+		if (project) view.current?.dispatch({ effects: refreshRich.of(null) });
+	}, [project]);
 	const addWord = useCallback(
 		async (word: string) => {
 			try {
@@ -305,7 +305,7 @@ export function ProjectView({
 							entry,
 							sources: sourceFiles,
 							repoFiles: repoPaths,
-							figure: (p) => figureUrl(id, p),
+							figure: (p) => figureUrl(id, p, repoPaths().get(p) ?? ""),
 							enlarge: setZoomed,
 							markup,
 						}),
@@ -1305,6 +1305,7 @@ export function ProjectView({
 								<FigureZoom
 									id={id}
 									path={zoomed}
+									version={versions.get(zoomed) ?? ""}
 									onClose={() => setZoomed(null)}
 								/>
 							)}
@@ -1327,7 +1328,12 @@ export function ProjectView({
 											Back to {file?.path ?? "the editor"}
 										</button>
 									</div>
-									<FilePreview id={id} path={preview} />
+									<FilePreview
+										key={preview}
+										id={id}
+										path={preview}
+										version={versions.get(preview) ?? ""}
+									/>
 								</div>
 							)}
 							<div className="editor-row" hidden={preview !== null}>
@@ -2227,15 +2233,35 @@ function useStored<T extends string>(
 	return [value, setValue] as const;
 }
 
-/** An image from the repository, or a PDF's first page, read-only. */
-function FilePreview({ id, path }: { id: RepoId; path: string }) {
+/**
+ * An image from the repository, or a PDF's first page, read-only. A new
+ * `version` takes the old one's place once it is ready.
+ */
+function FilePreview({
+	id,
+	path,
+	version,
+}: {
+	id: RepoId;
+	path: string;
+	version: string;
+}) {
 	const [url, setUrl] = useState("");
 	const [failure, setFailure] = useState("");
 	useEffect(() => {
-		setUrl("");
-		setFailure("");
-		figureUrl(id, path).then(setUrl, (error) => setFailure(explain(error)));
-	}, [id, path]);
+		let live = true;
+		figureUrl(id, path, version).then(
+			(u) => {
+				if (!live) return;
+				setUrl(u);
+				setFailure("");
+			},
+			(error) => live && setFailure(explain(error)),
+		);
+		return () => {
+			live = false;
+		};
+	}, [id, path, version]);
 	if (failure)
 		return (
 			<p role="alert" className="alert">
@@ -2260,8 +2286,9 @@ function savedMode(): Mode {
  * Every `.tex` and `.bib` file of the project, loaded in parallel once the
  * open file shows (so its text is not queued behind them) and reloaded when
  * the poll shows a hash changed, so citations and references resolve across
- * files without a build. `files` and `paths` are stable; `version` counts
- * the updates.
+ * files without a build. `versions` has every file's `fileVersion` by its
+ * path. `files` and `paths`, which answers `versions`, are stable; `version`
+ * counts the updates.
  */
 function useProjectSources(
 	id: RepoId,
@@ -2271,12 +2298,15 @@ function useProjectSources(
 ) {
 	const loaded = useRef(new Map<string, { hash: string; text: string }>());
 	const loading = useRef(new Set<string>());
-	const all = useRef<ReadonlySet<string>>(new Set());
+	const versions = useMemo(
+		() => new Map(project?.files.map((f) => [f.path, fileVersion(f)])),
+		[project],
+	);
+	const all = useRef<ReadonlyMap<string, string>>(versions);
+	all.current = versions;
 	const [version, setVersion] = useState(0);
 	useEffect(() => {
-		if (!project) return;
-		all.current = new Set(project.files.map((f) => f.path));
-		if (!opened) return;
+		if (!project || !opened) return;
 		const hashes = repoState?.hashes ?? {};
 		const stale = project.files
 			.filter(
@@ -2309,7 +2339,7 @@ function useProjectSources(
 		[],
 	);
 	const paths = useCallback(() => all.current, []);
-	return { files, paths, version };
+	return { files, versions, paths, version };
 }
 
 /** A toolbar button that acts on the editor's selection: Comment, Highlight. */

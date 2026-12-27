@@ -54,11 +54,14 @@ function zoomAt(v: View, factor: number, px: number, py: number): View {
 export function FigureZoom({
 	id,
 	path,
+	version,
 	onClose,
 }: {
 	id: RepoId;
 	/** The figure's repository path. */
 	path: string;
+	/** The file's `fileVersion`; a new one is drawn in place of the old. */
+	version: string;
 	onClose: () => void;
 }) {
 	const dialog = useRef<HTMLDialogElement>(null);
@@ -97,9 +100,17 @@ export function FigureZoom({
 		if (d && !d.open) d.showModal();
 	}, []);
 	useEffect(() => {
-		figureUrl(id, path).then(setUrl, () => {});
-	}, [id, path]);
+		let live = true;
+		figureUrl(id, path, version).then(
+			(u) => live && setUrl(u),
+			() => {},
+		);
+		return () => {
+			live = false;
+		};
+	}, [id, path, version]);
 
+	// biome-ignore lint/correctness/useExhaustiveDependencies: read the file again when its version changes
 	useEffect(() => {
 		if (!path.toLowerCase().endsWith(".pdf")) return;
 		let cancelled = false;
@@ -115,9 +126,10 @@ export function FigureZoom({
 			.catch(() => {});
 		return () => {
 			cancelled = true;
+			setPage(null);
 			task.then((t) => t.destroy()).catch(() => {});
 		};
-	}, [id, path]);
+	}, [id, path, version]);
 
 	useEffect(() => {
 		const el = stageRef.current;

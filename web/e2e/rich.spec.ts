@@ -1,6 +1,6 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import {
 	approvePreamble,
 	confirmAuthor,
@@ -42,6 +42,18 @@ async function select(page: Page, text: string) {
 	await page.keyboard.press("Enter");
 	await page.keyboard.press("Escape");
 }
+
+/** The red, green and blue of the middle pixel of an image or a canvas. */
+const middle = (picture: Locator) =>
+	picture.evaluate((el: HTMLImageElement | HTMLCanvasElement) => {
+		const canvas = document.createElement("canvas");
+		canvas.width = canvas.height = 1;
+		const w = el instanceof HTMLImageElement ? el.naturalWidth : el.width;
+		const h = el instanceof HTMLImageElement ? el.naturalHeight : el.height;
+		const context = canvas.getContext("2d");
+		if (w) context?.drawImage(el, w / 2, h / 2, 1, 1, 0, 0, 1, 1);
+		return [...(context?.getImageData(0, 0, 1, 1).data ?? [])].slice(0, 3);
+	});
 
 /** The whole document as the clipboard gets it from Select all and Copy. */
 async function copyAll(page: Page): Promise<string> {
@@ -426,6 +438,96 @@ test.describe("rendering", () => {
 		await expect(
 			editor(page).getByLabel("Reference: fig:plot", { exact: true }),
 		).toBeVisible();
+	});
+
+	test("Figures: a figure replaced on disk is redrawn in place, inline, enlarged and in its preview, without a reload", async ({
+		page,
+		server,
+	}) => {
+		const plot = join(server.paper, "figures/plot.pdf");
+		const blue = onePagePdf();
+		const red = blue.replace("0 0 1 rg", "1 0 0 rg");
+		const green = blue.replace("0 0 1 rg", "0 1 0 rg");
+		await openPaper(page);
+		writeFileSync(plot, blue);
+		writeFileSync(
+			join(server.paper, "main.tex"),
+			original.replace("figures/trace.png", "figures/plot.pdf"),
+		);
+		await page.reload();
+		const image = editor(page).getByRole("img", { name: "figures/plot.pdf" });
+		await expect(async () => {
+			await select(page, "shows the mean eye position");
+			await expect(image).toBeAttached({ timeout: 1000 });
+		}).toPass();
+		await expect.poll(() => middle(image)).toEqual([0, 0, 255]);
+
+		// The old picture stays up until the new one is ready, so the text
+		// below never moves.
+		const height = (await image.boundingBox())?.height ?? 0;
+		await image.evaluate((img) => {
+			const box = img.closest(".rich-figure") as HTMLElement;
+			const seen = window as unknown as { lowest: number };
+			seen.lowest = Number.POSITIVE_INFINITY;
+			const look = () => {
+				const h = box.isConnected
+					? (box.querySelector("img")?.getBoundingClientRect().height ?? 0)
+					: 0;
+				seen.lowest = Math.min(seen.lowest, h);
+				requestAnimationFrame(look);
+			};
+			look();
+		});
+		writeFileSync(plot, red);
+		await expect.poll(() => middle(image)).toEqual([255, 0, 0]);
+		expect(
+			await page.evaluate(
+				() => (window as unknown as { lowest: number }).lowest,
+			),
+		).toBeCloseTo(height, 0);
+
+		// Enlarged, both the picture and the sharp drawing over it follow.
+		await image.click();
+		const zoom = page.getByRole("dialog", { name: "figures/plot.pdf" });
+		await expect.poll(() => middle(zoom.getByRole("img"))).toEqual([255, 0, 0]);
+		await expect
+			.poll(() => middle(zoom.locator("canvas")))
+			.toEqual([255, 0, 0]);
+		writeFileSync(plot, green);
+		await expect.poll(() => middle(zoom.getByRole("img"))).toEqual([0, 255, 0]);
+		await expect
+			.poll(() => middle(zoom.locator("canvas")))
+			.toEqual([0, 255, 0]);
+		await page.keyboard.press("Escape");
+		await expect.poll(() => middle(image)).toEqual([0, 255, 0]);
+
+		await openFromTree(page, "figures/plot.pdf");
+		const preview = page
+			.locator(".file-preview")
+			.getByRole("img", { name: "figures/plot.pdf" });
+		await expect.poll(() => middle(preview)).toEqual([0, 255, 0]);
+		writeFileSync(plot, blue);
+		await expect.poll(() => middle(preview)).toEqual([0, 0, 255]);
+	});
+
+	test("Figures: a figure file created while the manuscript is open appears without a reload", async ({
+		page,
+		server,
+	}) => {
+		await openPaper(page);
+		writeFileSync(
+			join(server.paper, "main.tex"),
+			original.replace("figures/trace.png", "figures/late.pdf"),
+		);
+		const missing = editor(page).getByText("Figure file not found:");
+		await expect(async () => {
+			await select(page, "shows the mean eye position");
+			await expect(missing).toBeVisible({ timeout: 1000 });
+		}).toPass();
+		writeFileSync(join(server.paper, "figures/late.pdf"), onePagePdf());
+		const image = editor(page).getByRole("img", { name: "figures/late.pdf" });
+		await expect.poll(() => middle(image)).toEqual([0, 0, 255]);
+		await expect(missing).toHaveCount(0);
 	});
 
 	test("Figures: an SVG figure opened on its own cannot act as the app", async ({
