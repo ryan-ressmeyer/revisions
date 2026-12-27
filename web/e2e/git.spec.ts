@@ -2067,11 +2067,19 @@ test("Switch from a snapshot: the dialog on a branch's latest commit offers Swit
 	};
 	const dialog = versionDialog(page);
 	const buttons = dialog.locator(".row button");
+	// From one snapshot to another the header reads the same, so a click can
+	// come before the page notices the move, which then closes the dialog.
+	const openDialog = (subject: string) =>
+		expect(async () => {
+			if (!(await dialog.isVisible()))
+				await readOnly(page).click({ timeout: 1000 });
+			await expect(dialog).toContainText(`“${subject}”`, { timeout: 1000 });
+		}).toPass({ timeout: 15_000 });
 
 	// Main's tip, viewed from a snapshot: Return already names main.
 	await view("Initial manuscript", git(dir, "rev-parse", "main~1"));
 	await view("Main edit", main);
-	await readOnly(page).click();
+	await openDialog("Main edit");
 	await expect(buttons).toHaveText([
 		"Return to main",
 		"Switch to also",
@@ -2081,7 +2089,7 @@ test("Switch from a snapshot: the dialog on a branch's latest commit offers Swit
 	await dialog.getByRole("button", { name: "Close" }).click();
 
 	await view("My notes", notes);
-	await readOnly(page).click();
+	await openDialog("My notes");
 	await expect(buttons).toHaveText([
 		"Return to main",
 		"Switch to notes",

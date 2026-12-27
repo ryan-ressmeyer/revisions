@@ -1313,7 +1313,8 @@ describe("tolerance", () => {
 		console.log(
 			`spellingWords, ${text.length} chars: median ${median.toFixed(1)} ms`,
 		);
-		// It runs on every edit: the target is about 10 ms, loose for slow CI.
-		expect(median).toBeLessThan(30);
+		// It runs on every edit: the target is about 10 ms. The bound is loose
+		// for slow CI, where a macOS runner took 35 ms.
+		expect(median).toBeLessThan(100);
 	});
 });
