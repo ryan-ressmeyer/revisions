@@ -21,7 +21,7 @@ const main = [
 	"\\begin{figure}", // 15
 	"\\highlight[id=GH, comment={In a figure, 50\\%}]{word}",
 	"\\highlight[id=GH]{no comment}",
-	"\\caption{A \\highlight[id=GH, comment={In a caption}]{caption}.}",
+	"\\caption{A \\highlight[id=GH, comment={In a caption\\newline{}\\textbf{RR:} Moved, 50\\%}]{caption}.}",
 	"\\end{figure}",
 	"Text\\footnote{A \\highlight[id=GH, comment={In a footnote}]{note}.}.", // 20
 	"\\begin{minipage}{3cm}\\comment[id=GH]{In a box}\\end{minipage}",
@@ -51,7 +51,12 @@ test("a comment where a margin note cannot go is explained and named, with its f
 			text: "In the abstract",
 		},
 		{ path: "main.tex", line: 16, place: "a figure", text: "In a figure, 50%" },
-		{ path: "main.tex", line: 18, place: "a caption", text: "In a caption" },
+		{
+			path: "main.tex",
+			line: 18,
+			place: "a caption",
+			text: "In a caption\nRR: Moved, 50%",
+		},
 		{ path: "main.tex", line: 20, place: "a footnote", text: "In a footnote" },
 		{ path: "main.tex", line: 21, place: "a box", text: "In a box" },
 		{ path: "main.tex", line: 23, place: "a table", text: "In a table" },

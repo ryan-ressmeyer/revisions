@@ -18,8 +18,9 @@ import {
 	editComment,
 	rejectAll,
 	rejectChange,
+	replyToComment,
 	resolveComment,
-	unescapeComment,
+	thread,
 } from "../core/changes/changes";
 import { type Change, findChanges } from "../core/latex/changes";
 import { authorColours } from "./rich";
@@ -90,16 +91,23 @@ export function ReviewPanel({
 	open,
 	store,
 	view,
+	author,
 }: {
 	/** `null` shows the panel only while there is something in it. */
 	open: boolean | null;
 	store: EditorStore;
 	view: () => EditorView | null;
+	/** Who replies, asking when that is not known yet; `null` on Cancel. */
+	author: () => Promise<Author | null>;
 }) {
 	const state = useEditorState(store);
 	const list = useRef<HTMLUListElement>(null);
-	// The `from` of the comment whose text is being edited.
-	const [editing, setEditing] = useState<number | null>(null);
+	// The open box: the `from` of its comment, and the index of the message
+	// being edited or the author ID of a new reply.
+	const [editing, setEditing] = useState<{
+		from: number;
+		message: number | { by: string };
+	} | null>(null);
 	const head = state?.selection.main.head;
 	// Each cursor move brings the change at the cursor into view; between
 	// moves the panel scrolls freely.
@@ -115,7 +123,8 @@ export function ReviewPanel({
 	const doc = state.doc;
 	const current = changes.findLast((c) => c.from <= head && head <= c.to);
 	const anyTracked = changes.some(tracked);
-	const colour = authorColours(changes);
+	const source = doc.toString();
+	const colour = authorColours(source, changes);
 
 	// Every action is an ordinary transaction on the state it was computed
 	// from, so undo works and a stale click does nothing.
@@ -133,6 +142,12 @@ export function ReviewPanel({
 		});
 		v.focus();
 	};
+	// The author comes first, so that Cancel in its dialog loses no text.
+	const reply = async (c: Change) => {
+		const by = await author();
+		if (by && view()?.state.doc === doc)
+			setEditing({ from: c.from, message: { by: by.id } });
+	};
 
 	return (
 		<aside className="review" aria-label="Review">
@@ -142,14 +157,14 @@ export function ReviewPanel({
 					<button
 						type="button"
 						disabled={!anyTracked}
-						onClick={() => apply(acceptAll(doc.toString()))}
+						onClick={() => apply(acceptAll(source))}
 					>
 						Accept all
 					</button>
 					<button
 						type="button"
 						disabled={!anyTracked}
-						onClick={() => apply(rejectAll(doc.toString()))}
+						onClick={() => apply(rejectAll(source))}
 					>
 						Reject all
 					</button>
@@ -165,13 +180,26 @@ export function ReviewPanel({
 					{changes.map((c) => {
 						const text = doc.sliceString(c.text.from, c.text.to);
 						const old = c.old && doc.sliceString(c.old.from, c.old.to);
-						const note = c.comment === undefined && c.kind === "comment";
-						const shown =
-							c.comment !== undefined
-								? unescapeComment(c.comment)
-								: note
-									? unescapeComment(text)
-									: undefined;
+						const messages = thread(source, c);
+						const [first] = messages;
+						const asked = editing?.from === c.from ? editing.message : null;
+						// A reload may have taken the message being edited away.
+						const box =
+							typeof asked === "number" && !messages[asked] ? null : asked;
+						const close = () => setEditing(null);
+						const editor = (message: number) => (
+							<CommentEditor
+								label="Comment"
+								initial={messages[message]?.text ?? ""}
+								onSave={(comment) => {
+									apply(editComment(source, c, comment, message));
+									close();
+								}}
+								onCancel={close}
+							/>
+						);
+						const edit = (message: number) =>
+							setEditing({ from: c.from, message });
 						return (
 							<li
 								key={`${c.from}-${c.kind}`}
@@ -205,64 +233,107 @@ export function ReviewPanel({
 									) : c.kind === "deleted" ? (
 										<del>{snippet(text)}</del>
 									) : (
-										<q>{snippet(text)}</q>
+										<q>
+											{snippet(
+												c.comment === undefined && first ? first.text : text,
+											)}
+										</q>
 									)}
 								</button>
-								{shown !== undefined && editing === c.from ? (
-									<CommentEditor
-										initial={shown}
-										onSave={(comment) => {
-											apply(editComment(doc.toString(), c, comment));
-											setEditing(null);
-										}}
-										onCancel={() => setEditing(null)}
-									/>
-								) : (
-									<>
-										{c.comment !== undefined && (
+								{box === 0
+									? editor(0)
+									: c.comment !== undefined && (
 											<p
 												className="review-comment"
-												onDoubleClick={() => setEditing(c.from)}
+												onDoubleClick={() => edit(0)}
 											>
-												{shown}
+												{first?.text}
 											</p>
 										)}
-										<div className="row">
-											{shown !== undefined && (
-												<button
-													type="button"
-													onClick={() => setEditing(c.from)}
-												>
+								{messages.map(
+									(m, n) =>
+										n > 0 && (
+											// biome-ignore lint/suspicious/noArrayIndexKey: messages keep their order
+											<div key={n} className="review-reply">
+												<div className="review-meta">
+													<span
+														className={`author-dot ${colour(m.author ?? "")}`}
+														aria-hidden="true"
+													/>
+													<b>{m.author}</b>
+													{box === null && (
+														<button
+															type="button"
+															className="link"
+															aria-label={`Edit reply by ${m.author}`}
+															onClick={() => edit(n)}
+														>
+															Edit
+														</button>
+													)}
+												</div>
+												{box === n ? (
+													editor(n)
+												) : (
+													<p
+														className="review-comment"
+														onDoubleClick={() => edit(n)}
+													>
+														{m.text}
+													</p>
+												)}
+											</div>
+										),
+								)}
+								{box !== null && typeof box === "object" && (
+									<CommentEditor
+										label="Reply"
+										initial=""
+										onSave={(text) => {
+											apply(replyToComment(source, c, box.by, text));
+											close();
+										}}
+										onCancel={close}
+									/>
+								)}
+								{box === null && (
+									<div className="row">
+										{first && (
+											<>
+												<button type="button" onClick={() => reply(c)}>
+													Reply
+												</button>
+												<button type="button" onClick={() => edit(0)}>
 													Edit
 												</button>
-											)}
-											{tracked(c) ? (
-												<>
-													<button
-														type="button"
-														onClick={() => apply(acceptChange(c))}
-													>
-														Accept
-													</button>
-													<button
-														type="button"
-														onClick={() => apply(rejectChange(c))}
-													>
-														Reject
-													</button>
-												</>
-											) : (
+											</>
+										)}
+										{tracked(c) ? (
+											<>
 												<button
 													type="button"
-													onClick={() => apply(resolveComment(c))}
+													onClick={() => apply(acceptChange(c))}
 												>
-													{c.comment === undefined && c.kind === "highlight"
-														? "Remove"
-														: "Resolve"}
+													Accept
 												</button>
-											)}
-										</div>
-									</>
+												<button
+													type="button"
+													onClick={() => apply(rejectChange(c))}
+												>
+													Reject
+												</button>
+											</>
+										) : (
+											<button
+												type="button"
+												onClick={() => apply(resolveComment(c))}
+											>
+												{c.comment === undefined && c.kind === "highlight"
+													? "Remove"
+													: "Resolve"}
+											</button>
+										)}
+									</div>
 								)}
 							</li>
 						);
@@ -274,14 +345,17 @@ export function ReviewPanel({
 }
 
 /**
- * A comment's text in an editable box, in place of the text in the panel.
- * Focus leaving the box saves it, as Save does; a blank box keeps the old text.
+ * One message of a comment in an editable box, in place of its text in the
+ * panel, or a new reply below the others. Focus leaving the box saves it, as
+ * Save does; a blank box changes nothing.
  */
 function CommentEditor({
+	label,
 	initial,
 	onSave,
 	onCancel,
 }: {
+	label: string;
 	initial: string;
 	onSave: (comment: string) => void;
 	onCancel: () => void;
@@ -326,7 +400,7 @@ function CommentEditor({
 		>
 			<textarea
 				ref={box}
-				aria-label="Comment"
+				aria-label={label}
 				rows={3}
 				value={text}
 				onChange={(e) => setText(e.target.value)}

@@ -1353,6 +1353,7 @@ export function ProjectView({
 										open={rich && !markup ? false : reviewOpen}
 										store={store}
 										view={() => view.current}
+										author={getAuthor}
 									/>
 								)}
 							</div>

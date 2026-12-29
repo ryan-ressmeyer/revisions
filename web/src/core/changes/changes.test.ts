@@ -16,7 +16,9 @@ import {
 	type Outcome,
 	rejectAll,
 	rejectChange,
+	replyToComment,
 	resolveComment,
+	thread,
 	unescapeComment,
 	whyNotWrap,
 } from "./changes";
@@ -252,6 +254,118 @@ test("editing a hand-written comment or note replaces its text, and unchanged te
 	);
 	expect(editComment(text, note, "a $x$ note")).toEqual([]);
 	expect(editComment(text, highlight, "bare")).toEqual([]);
+});
+
+// A thread of three messages, as Revisions writes it.
+const threaded = (first: string, second: string, third: string) =>
+	`Before \\highlight[id=GH, comment={${first}\\newline{}\\textbf{RR:} ${second}\\newline{}\\textbf{GH:} ${third}}, x=1]{the $g$ gain} after.`;
+const only = (text: string) => {
+	const [change, ...rest] = findChanges(text);
+	if (!change || rest.length > 0) throw new Error("not one change");
+	return change;
+};
+
+test("Edit one message: the other messages of a thread keep every byte", () => {
+	const text = threaded("Is \\emph{this} right?", "Yes, 50\\% do.", "Thanks.");
+	const edit = (message: number, comment: string) =>
+		applyEdits(text, editComment(text, only(text), comment, message));
+	expect(edit(0, "Is it 100%?")).toBe(
+		threaded("Is it 100\\%?", "Yes, 50\\% do.", "Thanks."),
+	);
+	expect(edit(1, "No:\n{none}")).toBe(
+		threaded("Is \\emph{this} right?", "No:\\newline{}\\{none\\}", "Thanks."),
+	);
+	expect(edit(2, "Hm.")).toBe(
+		threaded("Is \\emph{this} right?", "Yes, 50\\% do.", "Hm."),
+	);
+	expect(editComment(text, only(text), "Yes, 50% do.", 1)).toEqual([]);
+	expect(editComment(text, only(text), "No such message", 3)).toEqual([]);
+});
+
+test("Reply to a comment: each reply goes at the end of the comment, under its author's ID", () => {
+	let text = "Before \\highlight[id=GH, comment={Is this right?}]{the gain}.";
+	for (const [author, reply] of [
+		["RR", "Yes, 50% of cells."],
+		["GH", "Thanks."],
+	] as const)
+		text = applyEdits(text, replyToComment(text, only(text), author, reply));
+	expect(text).toBe(
+		"Before \\highlight[id=GH, comment={Is this right?\\newline{}\\textbf{RR:} Yes, 50\\% of cells.\\newline{}\\textbf{GH:} Thanks.}]{the gain}.",
+	);
+	expect(thread(text, only(text))).toEqual([
+		{ author: "GH", text: "Is this right?" },
+		{ author: "RR", text: "Yes, 50% of cells." },
+		{ author: "GH", text: "Thanks." },
+	]);
+	expect(applyEdits(text, resolveComment(only(text)))).toBe("Before the gain.");
+	expect(replyToComment(text, only(text), "RR", " \n")).toEqual([]);
+});
+
+test("Reply to a hand-written comment: its own text keeps every byte, and it gets braces when it has none", () => {
+	const answer = "\\newline{}\\textbf{RR:} a, b]";
+	for (const [before, after] of [
+		[
+			"\\highlight[comment = bare , id=GH]{b}",
+			`\\highlight[comment = {bare${answer}} , id=GH]{b}`,
+		],
+		[
+			"\\highlight[comment={a}{b}]{c}",
+			`\\highlight[comment={{a}{b}${answer}}]{c}`,
+		],
+		[
+			"\\highlight[comment=, id=GH]{c}",
+			`\\highlight[comment={${answer}}, id=GH]{c}`,
+		],
+		[
+			"\\highlight[comment={See \\cite{k}, $x$. % why\n }]{c}",
+			`\\highlight[comment={See \\cite{k}, $x$. % why\n ${answer}}]{c}`,
+		],
+		[
+			"\\highlight[comment=bare % why\n, id=GH]{c}",
+			`\\highlight[comment={bare % why\n${answer}}\n, id=GH]{c}`,
+		],
+		[
+			"\\added[id=GH, comment={Why?}]{c}",
+			`\\added[id=GH, comment={Why?${answer}}]{c}`,
+		],
+		["\\comment[id=GH]{a $x$ note}", `\\comment[id=GH]{a $x$ note${answer}}`],
+	] as const) {
+		const out = applyEdits(
+			before,
+			replyToComment(before, only(before), "RR", "a, b]"),
+		);
+		expect(out).toBe(after);
+		expect(thread(out, only(out))[1]).toEqual({ author: "RR", text: "a, b]" });
+	}
+	for (const none of ["\\highlight[id=GH]{c}", "\\added[id=GH]{c}"]) {
+		expect(thread(none, only(none))).toEqual([]);
+		expect(replyToComment(none, only(none), "RR", "a")).toEqual([]);
+	}
+});
+
+test("only a separator outside braces starts a reply, so typed text and LaTeX in a comment never do", () => {
+	const typed = "a\\newline{}\\textbf{RR:} b\nRR: c";
+	const text = `\\highlight[id=GH, comment={${escapeComment(typed)}}]{x}`;
+	expect(thread(text, only(text))).toEqual([{ author: "GH", text: typed }]);
+	const nested =
+		"\\highlight[comment={\\emph{a\\newline{}\\textbf{RR:} b} c}]{x}";
+	expect(thread(nested, only(nested))).toHaveLength(1);
+	// An editor that wraps lines may turn the space after the ID into a break.
+	const wrapped = threaded("a", "b", "c").replace("{RR:} ", "{RR:}\n");
+	expect(thread(wrapped, only(wrapped)).map((m) => m.text)).toEqual([
+		"a",
+		"b",
+		"c",
+	]);
+	expect(applyEdits(wrapped, editComment(wrapped, only(wrapped), "B", 1))).toBe(
+		wrapped.replace("}\nb", "}\nB"),
+	);
+});
+
+test("a thread shown as one text names each reply's author, with no LaTeX", () => {
+	expect(
+		unescapeComment(only(threaded("a?", "50\\%", "c")).comment ?? ""),
+	).toBe("a?\nRR: 50%\nGH: c");
 });
 
 // The blocks ensurePreamble writes, as lines: the layout block, then the

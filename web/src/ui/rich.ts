@@ -17,7 +17,8 @@ import {
 } from "@codemirror/view";
 import katex from "katex";
 import "katex/dist/katex.min.css";
-import { unescapeComment } from "../core/changes/changes";
+import { thread, unescapeComment } from "../core/changes/changes";
+import type { Change } from "../core/latex/changes";
 import {
 	buildPlan,
 	type CiteWidget,
@@ -135,7 +136,11 @@ function decorate(
 	const shown = revealSelection(plan, ranges);
 	const out: Range<Decoration>[] = [];
 	const atomic: Range<Decoration>[] = [];
-	const colour = authorColours(plan.changes);
+	let colours: ((author: string) => string) | undefined;
+	const colour = (author: string) => {
+		colours ??= authorColours(state.doc.toString(), plan.changes);
+		return colours(author);
+	};
 	for (const p of shown.primitives) {
 		// One Decoration per primitive for the plan's lifetime, so a cursor
 		// move only refilters the plan instead of rebuilding every widget.
@@ -249,17 +254,19 @@ function markOf(
 }
 
 /**
- * The colour class (`author-0` to `author-7`) of each author of `changes`,
- * by the authors' sorted IDs, so up to eight authors in one file never
- * share a colour.
+ * The colour class (`author-0` to `author-7`) of each author of the
+ * `changes` in `text` and of the replies to their comments, by the authors'
+ * sorted IDs, so up to eight authors in one file never share a colour.
  */
 // ponytail: colours are per file and not from \definechangesauthor, so they
 // can differ from the PDF's. Read the declared colours in core if that
 // confuses readers.
 export function authorColours(
-	changes: readonly { author?: string }[],
+	text: string,
+	changes: readonly Change[],
 ): (author: string) => string {
-	const ids = [...new Set(changes.map((c) => c.author ?? ""))].sort();
+	const authors = changes.flatMap((c) => [c, ...thread(text, c)]);
+	const ids = [...new Set(authors.map((a) => a.author ?? ""))].sort();
 	return (author) => `author-${Math.max(0, ids.indexOf(author)) % 8}`;
 }
 

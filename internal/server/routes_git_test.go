@@ -653,6 +653,24 @@ func TestPullLeavesOverlappingWordsInAConflictBlock(t *testing.T) {
 	}
 }
 
+// Scenario: A comment resolved on one side. Taking off a macro removes its two
+// ends, and only one of them may meet the other side's edit. Each side of the
+// block keeps both ends or neither, and still carries the edits elsewhere.
+func TestPullKeepsBothEndsOfAMacro(t *testing.T) {
+	const answered = `\highlight[id=GH, comment={Is this right?\newline{}\textbf{RR:} Yes, \{all\}.}]{the gain of most cells}`
+	const asked = `\highlight[id=GH, comment={Is this right?}]{the gain of most cells}`
+	h := newOpened(t)
+	h.divergeOn(t, "para.tex",
+		"We found that "+asked+" changes a lot over time.\n",
+		"We found that "+answered+" changes a lot over days.\n",
+		"We saw that the gain of most cells changes a lot over time.\n")
+	want := "<<<<<<< Yours\nWe saw that " + answered + " changes a lot over days.\n" +
+		"=======\nWe saw that the gain of most cells changes a lot over days.\n>>>>>>> GitHub's\n"
+	if data, _ := os.ReadFile(filepath.Join(h.clone, "para.tex")); string(data) != want {
+		t.Fatalf("para.tex = %q, want %q", data, want)
+	}
+}
+
 // Scenario: Send during a merge. Pushing would send the branch as it was before
 // Get latest, which GitHub rejects, and a force-push would erase the commits
 // the merge is taking in.

@@ -912,6 +912,123 @@ test.describe("comments", () => {
 			.poll(() => onDisk(server))
 			.toBe(text.replace("Too strong?", "Softer?"));
 	});
+
+	const commented = (thread: string) =>
+		original.replace(
+			"never still",
+			`\\highlight[id=AB, comment={${thread}}]{never still}`,
+		);
+
+	test("Reply to a comment, Reply needs no preamble lines: the reply is plain text at the end of the comment, even while tracking, and one Undo takes it back", async ({
+		page,
+		server,
+	}) => {
+		const text = commented("Too strong?");
+		const replied = commented(
+			"Too strong?\\newline{}\\textbf{GH:} Yes, for 50\\% of cells.",
+		);
+		await openPaper(page);
+		await seed(page, server, text, "never still");
+		const item = review(page).getByRole("listitem").filter({ hasText: "AB" });
+		const box = item.getByRole("textbox", { name: "Reply" });
+		const reply = item.getByRole("button", { name: "Reply", exact: true });
+		// The author is asked for before anything is typed.
+		await reply.click();
+		const who = page.getByRole("dialog", { name: "Who are you?" });
+		await who.getByRole("button", { name: "Cancel" }).click();
+		await expect(who).toBeHidden();
+		await expect(box).toHaveCount(0);
+		await reply.click();
+		await confirmAuthor(page);
+		await expect(box).toBeFocused();
+		await box.fill("Yes, for 50% of cells.");
+		await item.getByRole("button", { name: "Save" }).click();
+		await expect.poll(() => onDisk(server)).toBe(replied);
+		await expect(page.getByRole("dialog")).toHaveCount(0);
+		await expect(item.locator(".review-comment")).toHaveText([
+			"Too strong?",
+			"Yes, for 50% of cells.",
+		]);
+		await expect(item.locator(".review-meta b")).toHaveText(["AB", "GH"]);
+		const dots = item.locator(".author-dot");
+		await expect(dots.nth(0)).toHaveClass("author-dot author-0");
+		await expect(dots.nth(1)).toHaveClass("author-dot author-1");
+		await editor(page).click();
+		await page.keyboard.press("Control+z");
+		await expect.poll(() => onDisk(server)).toBe(text);
+
+		await page.getByRole("button", { name: "Track changes" }).click();
+		await approvePreamble(page);
+		await reply.click();
+		await box.fill("Yes, for 50% of cells.");
+		await box.press("Control+Enter");
+		await expect.poll(() => onDisk(server)).toBe(withPreamble(replied));
+	});
+
+	test("Reply to a comment: leaving the box saves it, while Escape, Cancel and a blank box add nothing, and a value without braces gets them", async ({
+		page,
+		server,
+	}) => {
+		const text = commented("Too strong?").replace("{Too strong?}", "bare");
+		await openPaper(page);
+		await seed(page, server, text, "never still");
+		const item = review(page).getByRole("listitem").filter({ hasText: "AB" });
+		const box = item.getByRole("textbox", { name: "Reply" });
+		const reply = item.getByRole("button", { name: "Reply", exact: true });
+		await reply.click();
+		await confirmAuthor(page);
+		await box.fill("Dropped");
+		await box.press("Escape");
+		await expect(box).toHaveCount(0);
+		await reply.click();
+		await expect(box).toHaveValue("");
+		await box.fill("Dropped");
+		await item.getByRole("button", { name: "Cancel" }).click();
+		await expect(box).toHaveCount(0);
+		await reply.click();
+		await box.fill(" ");
+		await editor(page).click();
+		await expect(box).toHaveCount(0);
+		await expect(item.locator(".review-comment")).toHaveText(["bare"]);
+		await reply.click();
+		await box.fill("Kept");
+		await editor(page).click();
+		await expect(box).toHaveCount(0);
+		await expect
+			.poll(() => onDisk(server))
+			.toBe(commented("bare\\newline{}\\textbf{GH:} Kept"));
+	});
+
+	test("Edit one message of a thread, Resolve a thread: the other messages keep every byte, no LaTeX shows, and Resolve removes them all", async ({
+		page,
+		server,
+	}) => {
+		const thread = (second: string) =>
+			commented(
+				`Too $x$ strong?\\newline{}\\textbf{RR:} ${second}\\newline{}\\textbf{AB:} Thanks.`,
+			);
+		await openPaper(page);
+		await seed(page, server, thread("No, 50\\%."), "never still");
+		await expect(editor(page).locator(".rich-highlight")).toHaveAttribute(
+			"title",
+			"Comment by AB: Too $x$ strong?\nRR: No, 50%.\nAB: Thanks.",
+		);
+		const item = review(page).getByRole("listitem").filter({ hasText: "AB" });
+		const box = item.getByRole("textbox", { name: "Comment" });
+		await item.getByRole("button", { name: "Edit reply by RR" }).click();
+		await expect(box).toHaveValue("No, 50%.");
+		await box.fill("Yes: {all}.");
+		await item.getByRole("button", { name: "Save" }).click();
+		await expect.poll(() => onDisk(server)).toBe(thread("Yes: \\{all\\}."));
+		await item.getByText("Thanks.").dblclick();
+		await expect(box).toHaveValue("Thanks.");
+		await box.press("Escape");
+		await item.getByRole("button", { name: "Edit", exact: true }).click();
+		await expect(box).toHaveValue("Too $x$ strong?");
+		await box.press("Escape");
+		await item.getByRole("button", { name: "Resolve" }).click();
+		await expect.poll(() => onDisk(server)).toBe(original);
+	});
 });
 
 const tracked = original.replace(

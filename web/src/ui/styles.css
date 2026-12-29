@@ -1280,6 +1280,10 @@ summary {
 	white-space: pre-wrap;
 }
 
+.review-reply .review-meta .link {
+	margin-left: auto;
+}
+
 .review-item button:not(.link) {
 	font-size: 0.8rem;
 	padding: 0.1rem 0.6rem;

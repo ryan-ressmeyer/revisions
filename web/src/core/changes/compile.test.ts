@@ -5,6 +5,7 @@ import { cpSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
+import { findChanges } from "../latex/changes";
 import { buildIndex, definedMacros } from "../latex/project";
 import {
 	addComment,
@@ -12,6 +13,7 @@ import {
 	applyEdits,
 	type Edit,
 	ensurePreamble,
+	replyToComment,
 } from "./changes";
 import { trackEdit } from "./track";
 
@@ -51,6 +53,15 @@ class Doc {
 		);
 		if (!r.ok) throw new Error(`${needle}: ${r.reason}`);
 		this.apply(r.edits);
+	}
+
+	/** Replies to every comment in the document. */
+	reply(author: string, reply: string): void {
+		this.apply(
+			findChanges(this.text).flatMap((c) =>
+				replyToComment(this.text, c, author, reply),
+			),
+		);
 	}
 
 	highlight(needle: string, author: string): void {
@@ -473,6 +484,36 @@ describe.each(engines)("with %s", (engine) => {
 			doc.text,
 		);
 	}, 120_000);
+
+	// verbatim and comment redefine \\comment, so a reply must not use it.
+	test.each(["verbatim", "comment"].filter(hasPackage))(
+		"a thread in each place, and on a tracked change, compiles with %s loaded after changes, and all of it is drawn",
+		(pkg) => {
+			const doc = placesDoc(
+				"article",
+				`\\usepackage{changes}\n\\usepackage{${pkg},tabularx,longtable}\n${figureMacros}`,
+				articlePlaces,
+			);
+			doc.text = doc.text.replace(
+				"\\end{document}",
+				"\\added[id=GH, comment={added}]{New words}.\\typeout{PROBE last words}\n$&",
+			);
+			doc.reply("RR", "Yes, 50% of {cells}\nor so.");
+			doc.reply("GH", "Thanks.");
+			const built = build(engine, doc.text);
+			// The whole thread as the log prints it, in one note.
+			const replies =
+				"\\newline {}\\textbf {RR:} Yes, 50\\% of \\{cells\\}\\newline {}or so.\\newline {}\\textbf {GH:} Thanks.";
+			expectInlineThenMargin(
+				built,
+				articlePlaces.map((p) => p.name + replies),
+				doc.text,
+			);
+			// Nothing after a thread is lost.
+			expect(built.log).toMatch(/^PROBE last words$/m);
+		},
+		120_000,
+	);
 
 	test.skipIf(!hasClass("elsarticle"))(
 		"elsarticle: comments in the abstract and keywords in frontmatter compile inline",

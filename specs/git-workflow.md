@@ -107,7 +107,7 @@ A check is an ordinary authenticated request, so it renews an expiring credentia
 
 ### Combining changes
 
-When Get latest or Merge… stops on a conflict, Revisions merges each conflicted text file again from its three versions (the common ancestor, the collaborator's, and the incoming one: GitHub's after Get latest, the other branch's after Merge…) with words as the unit instead of lines [11; 13]. A word is a run of characters other than whitespace, and the whitespace between words is kept as it was. Two edits in one passage combine when at least one word that neither side changed lies between them; otherwise they overlap. Splitting a file into words and joining them back changes no byte. The file is then written with each passage resolved as far as words allow:
+When Get latest or Merge… stops on a conflict, Revisions merges each conflicted text file again from its three versions (the common ancestor, the collaborator's, and the incoming one: GitHub's after Get latest, the other branch's after Merge…) with words as the unit instead of lines [11; 13]. A word is a run of characters other than whitespace, and the whitespace between words is kept as it was. Two edits in one passage combine when at least one word that neither side changed lies between them; otherwise they overlap. Splitting a file into words and joining them back changes no byte. Taking off a macro, as resolving a comment does, edits its opening brace and its closing one, and only one of the two may overlap the other side's edits. When either version of a passage would so be left with a brace without its partner, that version is merged again with everything between two braces kept as part of one word, so it holds the whole macro or none of it [22]. The file is then written with each passage resolved as far as words allow:
 
 - A passage whose edits all combine holds the combined text, without markers.
 - A passage with overlapping edits holds Git's conflict block: `<<<<<<< Yours`, the collaborator's version, `=======`, GitHub's version, and `>>>>>>> GitHub's`, each marker on a line of its own. Both versions already include every edit from the other side that does not overlap, so they differ only where both changed the same words, and choosing one loses nothing else. After Merge…, the two markers name the branches instead: `<<<<<<< <current branch>` and `>>>>>>> <other branch>` [15, Q4].
@@ -464,6 +464,11 @@ Get latest SHALL fetch and then merge the current branch's GitHub branch. It is 
 
 - WHEN the user and a co-author change different words of one paragraph kept on one line, and the user chooses Get latest
 - THEN the file holds both edits without markers, the merge waits for a commit, and Combine changes shows the paragraph as combined
+
+#### Scenario: Comment resolved on one side
+
+- WHEN the user replied to a comment on a passage of several words, a co-author resolved that comment, and the user chooses Get latest
+- THEN the passage needs a choice, Mine holds the whole comment with the reply and its closing brace, GitHub's holds the text without the comment, and both hold the edits made elsewhere in the passage
 
 #### Scenario: Edits to a figure that Git would blend
 
@@ -1030,3 +1035,4 @@ Force-push SHALL list the remote commits it will erase and SHALL use `--force-wi
 - [19] `notes/grill-whole-file-conflicts-01.md`. Interview on conflicts over figures and other files that cannot be merged by words, 2026-12-28. Q numbers refer to its questions.
 - [20] `notes/feedback-sandbox-03.md`. The owner's walkthroughs of conflicts on whole files against a fake GitHub, and the change to how a version is chosen, 2026-12-28.
 - [21] GitHub issue #3, "I wonder what changes I made?": https://github.com/ryan-ressmeyer/revisions/issues/3. A co-author met the move prompt, thought everything was committed, and could not tell whether to commit or discard. The owner's request of 2026-12-29 to show the changes in the prompt.
+- [22] The owner's request of 2026-12-29 to fix a merge fault found while building replies to comments: when one side edited a comment and the other resolved it, Mine kept the comment without its closing brace, which breaks the build.

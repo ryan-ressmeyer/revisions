@@ -481,16 +481,66 @@ var (
 // mergeWords merges the three texts with words as the unit. Edits combine when
 // a word neither side changed lies between them; where they overlap, side
 // (--ours or --theirs) says whose words to keep.
+//
+// Taking off or adding a macro edits two places, its opening brace and its
+// closing one. When only one of them overlaps an edit of the other side, the
+// merge by words has a brace without its partner. The texts are then merged
+// again with everything between two braces as part of one word.
+// ponytail: braces are counted, not paired, and those in % comments count too,
+// so two such edits in one passage that miss opposite braces go unnoticed.
+// Pair the braces if that ever happens.
 func mergeWords(ctx context.Context, side, base, ours, theirs string) (string, error) {
-	words := func(s string) string {
-		var b strings.Builder
-		for _, w := range token.FindAllString(s, -1) {
-			b.WriteString(escape.Replace(w) + "\n")
+	merge := func(split func(string) []string) (string, error) {
+		lines := func(s string) string {
+			var b strings.Builder
+			for _, w := range split(s) {
+				b.WriteString(escape.Replace(w) + "\n")
+			}
+			return b.String()
 		}
-		return b.String()
+		out, err := mergeTexts(ctx, side, lines(ours), lines(base), lines(theirs))
+		return unescape.Replace(strings.ReplaceAll(out, "\n", "")), err
 	}
-	out, err := mergeTexts(ctx, side, words(ours), words(base), words(theirs))
-	return unescape.Replace(strings.ReplaceAll(out, "\n", "")), err
+	merged, err := merge(words)
+	open := openBraces(base)
+	if err != nil || openBraces(ours) != open || openBraces(theirs) != open || openBraces(merged) == open {
+		return merged, err
+	}
+	return merge(bracedWords)
+}
+
+func words(s string) []string { return token.FindAllString(s, -1) }
+
+// bracedWords splits s as words does, but never between two braces.
+func bracedWords(s string) []string {
+	var out []string
+	open := 0
+	for _, w := range words(s) {
+		if open > 0 {
+			out[len(out)-1] += w
+		} else {
+			out = append(out, w)
+		}
+		open = max(0, open+openBraces(w))
+	}
+	return out
+}
+
+// openBraces is how many more braces s opens than it closes, leaving out \{
+// and \}.
+func openBraces(s string) int {
+	n := 0
+	for i := 0; i < len(s); i++ {
+		switch s[i] {
+		case '\\':
+			i++
+		case '{':
+			n++
+		case '}':
+			n--
+		}
+	}
+	return n
 }
 
 // conflictBlock is Git's conflict block for a passage both sides changed in

@@ -55,16 +55,27 @@ export function escapeComment(comment: string): string {
 		.replace(/[\\{}%#&_$^~\n]/g, (c) => escapes[c] ?? `\\${c}`);
 }
 
+// What stands between two messages of a comment's thread: a line break, then
+// the next message's author in bold. escapeComment escapes a typed backslash,
+// so no text typed in Revisions holds one. The space after it may have become
+// a line break in an editor that wraps lines.
+const separator = String.raw`\\newline\{\}\\textbf\{([A-Za-z0-9]+):\}\s?`;
+
+const escaped = new RegExp(
+	String.raw`${separator}|\\(textbackslash|textasciicircum|textasciitilde|newline)\{\}|\\([{}%#&_$])`,
+	"g",
+);
+
 /**
  * The text to show for a {@link Change}'s `comment`. Undoes
- * {@link escapeComment}; any other LaTeX in a hand-written comment is shown
- * as it is.
+ * {@link escapeComment}, and starts each reply of a thread on a line of its
+ * own as `RR: …`; any other LaTeX in a hand-written comment is shown as it is.
  */
 export function unescapeComment(source: string): string {
 	return source.replace(
-		/\\(textbackslash|textasciicircum|textasciitilde|newline)\{\}|\\([{}%#&_$])/g,
-		(_, word: string | undefined, symbol: string | undefined) =>
-			symbol ?? unescapes[word ?? ""] ?? "",
+		escaped,
+		(_, author?: string, word?: string, symbol?: string) =>
+			author ? `\n${author}: ` : (symbol ?? unescapes[word ?? ""] ?? ""),
 	);
 }
 
@@ -136,9 +147,9 @@ function wrapHighlight(
 }
 
 /**
- * Edits that resolve a comment: a `\highlight` loses its markup and keeps
- * its text byte for byte; a standalone `\comment` is removed entirely. Any
- * other kind of change gives no edits.
+ * Edits that resolve a comment, replies included: a `\highlight` loses its
+ * markup and keeps its text byte for byte; a standalone `\comment` is
+ * removed entirely. Any other kind of change gives no edits.
  */
 export function resolveComment(change: Change): Edit[] {
 	if (change.kind === "highlight") return unwrap(change, change.text);
@@ -146,25 +157,126 @@ export function resolveComment(change: Change): Edit[] {
 	return [];
 }
 
+/** One message of a comment's thread. */
+export interface Message {
+	/** The ID of who wrote it: the change's own for the first message. */
+	author?: string;
+	/** The text to show, as {@link unescapeComment} gives it. */
+	text: string;
+}
+
 /**
- * Edits that put `comment`, as typed by a user, in place of a comment's
- * text: the `comment=` value of a `\highlight`, or the note of a `\comment`,
- * written as {@link addComment} writes it. LaTeX in a hand-written comment is
+ * The messages of a change's comment in order: the comment, then its replies.
+ * The comment is the `comment=` value, or the note of a `\comment`; a change
+ * with neither has no messages.
+ */
+export function thread(text: string, change: Change): Message[] {
+	return messages(text, change).map(({ author, from, to }) => ({
+		author,
+		text: unescapeComment(text.slice(from, to)),
+	}));
+}
+
+/**
+ * Edits that add `reply`, as typed by a user, at the end of a change's
+ * comment, on a line of its own under `authorId`:
+ * `comment={Why?\newline{}\textbf{RR:} Because.}`. The text already there
+ * keeps every byte. The ID needs no declaration in the preamble. No edits
+ * when the reply is blank or the change has no comment.
+ */
+export function replyToComment(
+	text: string,
+	change: Change,
+	authorId: string,
+	reply: string,
+): Edit[] {
+	const at = commentText(change);
+	if (!at || !reply.trim()) return [];
+	// A % remark in a value without braces would hide the reply.
+	const remark = at.bare && /(^|[^\\])%/.test(text.slice(at.from, at.to));
+	const insert = `${remark ? "\n" : ""}\\newline{}\\textbf{${authorId}:} ${escapeComment(reply)}`;
+	return braced(at, { from: at.to, to: at.to, insert });
+}
+
+/**
+ * Edits that put `comment`, as typed by a user, in place of one message of a
+ * change's {@link thread}, by its index, written as {@link addComment} writes
+ * it. The other messages keep every byte. LaTeX in a hand-written comment is
  * kept as the characters {@link unescapeComment} shows. No edits when the
- * text is what the comment already shows, or for other kinds of change.
+ * text is what the message already shows, or when there is no such message.
  */
 export function editComment(
 	text: string,
 	change: Change,
 	comment: string,
+	message = 0,
 ): Edit[] {
-	const note = change.kind === "comment" && !change.commentAt;
-	const at = note ? change.text : change.commentAt;
+	const at = commentText(change);
+	const old = messages(text, change)[message];
+	if (!at || !old) return [];
+	const { from, to } = old;
+	if (unescapeComment(text.slice(from, to)) === comment) return [];
+	return braced(at, { from, to, insert: escapeComment(comment) });
+}
+
+// Where the text of a change's comment sits, without the braces around it;
+// `bare` when a `comment=` value has none.
+function commentText(change: Change): (Range & { bare: boolean }) | undefined {
+	const at = change.commentAt;
+	if (!at) {
+		return change.kind === "comment"
+			? { ...change.text, bare: false }
+			: undefined;
+	}
+	return at.to - at.from === change.comment?.length
+		? { ...at, bare: true }
+		: { from: at.from + 1, to: at.to - 1, bare: false };
+}
+
+// `edit`, which is inside `at`, with braces put around a bare value.
+function braced(at: Range & { bare: boolean }, edit: Edit): Edit[] {
+	if (!at.bare) return [edit];
+	return [
+		{ from: at.from, to: at.from, insert: "{" },
+		edit,
+		{ from: at.to, to: at.to, insert: "}" },
+	];
+}
+
+// The author and place of each message. A separator inside braces is part of
+// hand-written LaTeX, which an edit must not cut through.
+function messages(
+	text: string,
+	change: Change,
+): (Range & { author?: string })[] {
+	const at = commentText(change);
 	if (!at) return [];
-	const old = note ? text.slice(at.from, at.to) : (change.comment ?? "");
-	if (unescapeComment(old) === comment) return [];
-	const insert = escapeComment(comment);
-	return [{ ...at, insert: note ? insert : `{${insert}}` }];
+	const reply = new RegExp(separator, "y");
+	let last: Range & { author?: string } = {
+		from: at.from,
+		to: at.to,
+		author: change.author,
+	};
+	const out = [last];
+	let level = 0;
+	for (let i = at.from; i < at.to; i++) {
+		const c = text[i];
+		if (c === "{") level++;
+		else if (c === "}") level--;
+		if (c !== "\\") continue;
+		reply.lastIndex = i;
+		const found = level === 0 && reply.exec(text);
+		if (!found) {
+			i++;
+			continue;
+		}
+		last.to = i;
+		const from = Math.min(reply.lastIndex, at.to);
+		last = { from, to: at.to, author: found[1] };
+		out.push(last);
+		i = from - 1;
+	}
+	return out;
 }
 
 /**
