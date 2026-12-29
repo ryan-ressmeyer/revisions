@@ -1903,7 +1903,7 @@ button.danger-button:hover:not(:disabled) {
 	display: grid;
 	grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 1fr));
 	gap: 0.75rem;
-	margin-bottom: 0.5rem;
+	margin: 0.75rem 0 0.5rem;
 }
 
 .combine-sides figure {

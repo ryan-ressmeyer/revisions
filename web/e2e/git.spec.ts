@@ -1541,7 +1541,26 @@ test("Commit without a choice, Close after choosing a file: the commit form is r
 	await expect(ask).toContainText("Your choices will be lost.");
 	await ask.getByRole("button", { name: "Cancel" }).click();
 	await expect(w).toBeVisible();
+
+	// Closed before the merge is read, it asks too: a choice may be there.
+	let answer = () => {};
+	const held = new Promise<void>((resolve) => {
+		answer = resolve;
+	});
+	await page.route("**/git/merge", async (route) => {
+		await held;
+		await route.continue();
+	});
+	await page.reload();
+	await expect(editor(page)).toBeVisible({ timeout: 15_000 });
+	await openPanel(page);
+	await mergeBanner(page)
+		.getByRole("button", { name: "Combine changes…" })
+		.click();
+	await expect(w).toContainText("Reading the merge…");
 	await w.getByRole("button", { name: "Close and undo this merge" }).click();
+	await expect(ask).toBeVisible();
+	answer();
 	await ask.getByRole("button", { name: "Undo this merge" }).click();
 	await expect(w).toBeHidden();
 	await expect(mergeBanner(page)).toBeHidden();

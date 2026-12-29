@@ -72,7 +72,7 @@ export interface Combine {
 	/** Saves what is waiting to be saved, and waits until it is. */
 	settle: () => Promise<void>;
 	/** True while every passage holds what Get latest wrote, as last read, and
-	 * no file has a version chosen. */
+	 * no file has a version chosen. False until the merge is read. */
 	unchanged: () => boolean;
 }
 
@@ -302,8 +302,9 @@ export function useCombine(
 	);
 	const asLeft = useCallback(
 		() =>
+			!!info &&
 			wholeRef.current.every((f) => !f.chosen) &&
-			(info?.files ?? []).every((file) => {
+			info.files.every((file) => {
 				const read = textsRef.current[file.path];
 				return (
 					!!read && unchanged(read.text, file, writesTo(written.current, file))
