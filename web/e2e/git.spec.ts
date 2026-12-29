@@ -344,9 +344,13 @@ test("Commit opens the review: Commit… shows the changed files, the diff, and 
 	const p = await openPanel(page);
 	await p.getByRole("button", { name: "Commit…" }).click();
 	const w = review(page);
-	await expect(w.getByRole("list", { name: "Changed files" })).toContainText(
-		"main.tex",
-	);
+	const files = w.getByRole("list", { name: "Changed files" });
+	await expect(files).toContainText("main.tex");
+	// Each file fills its row, up to the list's thin border.
+	const width = async (l: Locator) => (await l.boundingBox())?.width ?? 0;
+	expect(
+		(await width(files)) - (await width(files.getByRole("listitem"))),
+	).toBeLessThanOrEqual(2);
 	await expect(
 		w.locator(".diff-add").filter({ hasText: "% reviewed before committing" }),
 	).toBeVisible();
