@@ -69,10 +69,12 @@ export interface Combine {
 	write: (path: string, index: number, text: string, typing?: boolean) => void;
 	/** Chooses a side's version of a whole file. */
 	choose: (path: string, side: SideName) => void;
-	/** Saves what is waiting to be saved, and waits until it is. */
+	/** Saves what is waiting to be saved, and waits until it is and the merge
+	 * is read. */
 	settle: () => Promise<void>;
 	/** True while every passage holds what Get latest wrote, as last read, and
-	 * no file has a version chosen. False until the merge is read. */
+	 * no file has a version chosen. False when the
+	 * merge could not be read. */
 	unchanged: () => boolean;
 }
 
@@ -106,6 +108,7 @@ export function useCombine(
 	const [texts, setTexts] = useState<Record<string, LoadedFile>>({});
 	const [whole, setWholeFiles] = useState<WholeFile[]>([]);
 	const [problem, setProblem] = useState("");
+	const infoRef = useRef(info);
 	const textsRef = useRef(texts);
 	const wholeRef = useRef(whole);
 	// The text the window last wrote in each passage, which locate looks for.
@@ -131,6 +134,11 @@ export function useCombine(
 		return run;
 	}, []);
 
+	const readTexts = useCallback(async () => {
+		for (const f of infoRef.current?.files ?? [])
+			setText(f.path, await loadFile(id, f.path));
+	}, [id, setText]);
+	// Read through the queue, so that settle waits for it.
 	useEffect(() => {
 		clearTimeout(timer.current);
 		pending.current.clear();
@@ -138,23 +146,24 @@ export function useCombine(
 		choosing.current.clear();
 		textsRef.current = {};
 		setTexts({});
+		infoRef.current = null;
 		setInfo(null);
 		setWhole([]);
 		setProblem("");
 		if (!merge) return;
 		let live = true;
-		gitMerge(id).then(
-			(m) => {
-				if (!live) return;
-				setInfo({ ...m, files: m.files.map(asEdited) });
-				setWhole(m.whole);
-			},
-			(error) => live && setProblem(failure(error).text),
-		);
+		enqueue(async () => {
+			const m = await gitMerge(id);
+			if (!live) return;
+			infoRef.current = { ...m, files: m.files.map(asEdited) };
+			setInfo(infoRef.current);
+			setWhole(m.whole);
+			await readTexts();
+		}).catch((error) => live && setProblem(failure(error).text));
 		return () => {
 			live = false;
 		};
-	}, [id, merge, setWhole]);
+	}, [id, merge, enqueue, readTexts, setWhole]);
 
 	const readWhole = useCallback(async () => {
 		if (wholeRef.current.length === 0) return;
@@ -205,16 +214,9 @@ export function useCombine(
 	);
 
 	const reload = useCallback(
-		() =>
-			enqueue(async () => {
-				for (const f of info?.files ?? [])
-					setText(f.path, await loadFile(id, f.path));
-			}).catch((error) => setProblem(failure(error).text)),
-		[id, info, enqueue, setText],
+		() => enqueue(readTexts).catch((error) => setProblem(failure(error).text)),
+		[enqueue, readTexts],
 	);
-	useEffect(() => {
-		reload();
-	}, [reload]);
 	// A file changed on disk: in the editor, or outside Revisions.
 	const changed =
 		info?.files.some((f) => {
@@ -302,15 +304,15 @@ export function useCombine(
 	);
 	const asLeft = useCallback(
 		() =>
-			!!info &&
+			!!infoRef.current &&
 			wholeRef.current.every((f) => !f.chosen) &&
-			info.files.every((file) => {
+			infoRef.current.files.every((file) => {
 				const read = textsRef.current[file.path];
 				return (
 					!!read && unchanged(read.text, file, writesTo(written.current, file))
 				);
 			}),
-		[info],
+		[],
 	);
 	return {
 		merge: info,

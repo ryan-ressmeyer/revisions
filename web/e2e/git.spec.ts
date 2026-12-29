@@ -813,6 +813,20 @@ async function conflictBanner(page: Page, github: Fake) {
 	return mergeBanner(page);
 }
 
+/** Holds back what the server says of a merge until the function returned is
+ * called. */
+async function holdMerge(page: Page) {
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	await page.route("**/git/merge", async (route) => {
+		await held;
+		await route.continue();
+	});
+	return release;
+}
+
 const SAVE_MINE = "Save mine on a new branch, use GitHub's…";
 const RESOLVED = "Everything is resolved. Commit to finish combining.";
 /** The merge commit's description at the top of a window, while locked. */
@@ -1042,8 +1056,13 @@ test("Close the window, Close after a choice: closing undoes the merge at once w
 	github,
 	server,
 }) => {
+	// Closed while it still reads the merge, it waits to know that nothing was
+	// chosen rather than ask.
+	const read = await holdMerge(page);
 	const w = await conflict(page, github);
+	await expect(w).toContainText("Reading the merge…");
 	await w.getByRole("button", { name: "Close" }).click();
+	read();
 	await expect(w).toBeHidden();
 	await expect(mergeBanner(page)).toBeHidden();
 	await expect(page.getByRole("dialog")).toHaveCount(0);
@@ -1542,25 +1561,17 @@ test("Commit without a choice, Close after choosing a file: the commit form is r
 	await ask.getByRole("button", { name: "Cancel" }).click();
 	await expect(w).toBeVisible();
 
-	// Closed before the merge is read, it asks too: a choice may be there.
-	let answer = () => {};
-	const held = new Promise<void>((resolve) => {
-		answer = resolve;
-	});
-	await page.route("**/git/merge", async (route) => {
-		await held;
-		await route.continue();
-	});
+	// Closed as soon as it opens after a reload, it still knows of the choice.
+	const read = await holdMerge(page);
 	await page.reload();
 	await expect(editor(page)).toBeVisible({ timeout: 15_000 });
 	await openPanel(page);
 	await mergeBanner(page)
 		.getByRole("button", { name: "Combine changes…" })
 		.click();
-	await expect(w).toContainText("Reading the merge…");
+	read();
 	await w.getByRole("button", { name: "Close and undo this merge" }).click();
 	await expect(ask).toBeVisible();
-	answer();
 	await ask.getByRole("button", { name: "Undo this merge" }).click();
 	await expect(w).toBeHidden();
 	await expect(mergeBanner(page)).toBeHidden();
