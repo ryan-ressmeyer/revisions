@@ -1897,27 +1897,55 @@ button.danger-button:hover:not(:disabled) {
 	margin: 0 0 0.5rem;
 }
 
-/* A whole file's two versions: side by side at one size, or stacked where the
-   window is narrow. */
+/* A whole file's two versions, each a radio's label: side by side at one size,
+   or stacked where the window is narrow. */
 .combine-sides {
 	display: grid;
 	grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 1fr));
 	gap: 0.75rem;
-	margin: 0.75rem 0 0.5rem;
+	min-width: 0;
+	margin: 0.75rem 0 0;
+	padding: 0;
+	border: none;
 }
 
-.combine-sides figure {
+.combine-side {
 	display: flex;
 	flex-direction: column;
 	min-width: 0;
-	margin: 0;
+	padding: 0.6rem;
+	border: 1px solid var(--border);
+	border-radius: 6px;
+	cursor: pointer;
 }
 
-.combine-sides figcaption {
+.combine-side:hover {
+	border-color: var(--accent);
+	background: var(--surface-2);
+}
+
+.combine-side:has(:checked) {
+	border-color: var(--accent);
+	box-shadow: 0 0 0 1px var(--accent);
+}
+
+.combine-side:has([type="radio"]:focus-visible) {
+	outline: 2px solid var(--focus);
+	outline-offset: 2px;
+}
+
+.combine-side [type="radio"] {
+	margin: 0;
+	outline: none;
+	accent-color: var(--accent);
+}
+
+.combine-side-head {
 	display: flex;
 	flex-wrap: wrap;
+	align-items: center;
 	gap: 0 0.5rem;
-	margin-bottom: 0.25rem;
+	margin-bottom: 0.4rem;
 	font-size: 0.85rem;
 	overflow-wrap: anywhere;
 }
@@ -1946,15 +1974,38 @@ pre.combine-version {
 	overflow-wrap: anywhere;
 }
 
-button.combine-version {
+.combine-picture {
+	position: relative;
 	background: #fff;
-	cursor: zoom-in;
 }
 
-.combine-version img {
+.combine-picture img {
+	display: block;
 	width: 100%;
 	height: 100%;
 	object-fit: contain;
+}
+
+/* The magnifying glass shows over the picture under the pointer, when reached
+   by the keyboard, and always where nothing can hover. */
+.combine-zoom {
+	position: absolute;
+	right: 0.5rem;
+	bottom: 0.5rem;
+	display: grid;
+	padding: 0.4rem;
+	opacity: 0;
+}
+
+.combine-picture:hover .combine-zoom,
+.combine-zoom:focus-visible {
+	opacity: 1;
+}
+
+@media (hover: none) {
+	.combine-zoom {
+		opacity: 1;
+	}
 }
 
 /* The box is a textarea over a copy of its text that holds the marks, so the

@@ -41,7 +41,7 @@ import { AUTOSAVE_DELAY_MS, type LoadedFile } from "../core/sync/sync";
 import { failure, isCode } from "./errors";
 import { loadFile } from "./files";
 import { LockedText, Modal, type Problem, ProblemBox, Spinner } from "./Git";
-import { type Sides, short, WholeCard } from "./WholeFiles";
+import { type Sides, WholeCard } from "./WholeFiles";
 
 /** One file of the merge as it is on disk now. */
 interface FileView {
@@ -669,7 +669,7 @@ function Versions({
 					key={label}
 					className="version"
 					// A long branch name is shortened, and given here in full.
-					title={short(label) === label ? undefined : label}
+					title={label.length > SHORT ? label : undefined}
 				>
 					<input
 						type="radio"
@@ -677,12 +677,15 @@ function Versions({
 						checked={i === selected}
 						onChange={() => onChoose(text)}
 					/>
-					{short(label)}
+					{label.length > SHORT ? `${label.slice(0, SHORT - 1)}…` : label}
 				</label>
 			))}
 		</fieldset>
 	);
 }
+
+/** The longest option name shown whole. */
+const SHORT = 24;
 
 /** A passage whose edits all combined. */
 function Combined({

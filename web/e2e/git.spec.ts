@@ -1404,7 +1404,7 @@ const wholeFile = (w: Locator, path: string) =>
 const pickFile = (card: Locator, name: string) =>
 	card.getByRole("radio", { name, exact: true });
 
-test("Both sides changed a figure, One side deleted a file, Choices after a reload: beside a text conflict, each file has a card with both versions and nothing chosen, a figure enlarges, the choices are kept through a reload, and the commit holds the versions chosen", async ({
+test("Both sides changed a figure, Choose by clicking a version, One side deleted a file, Choices after a reload: beside a text conflict, each file has a card with both versions and nothing chosen, clicking a picture chooses it and its magnifying glass enlarges it, the choices are kept through a reload, and the commit holds the versions chosen", async ({
 	page,
 	github,
 	server,
@@ -1439,10 +1439,10 @@ test("Both sides changed a figure, One side deleted a file, Choices after a relo
 	// The figure: both versions, who made them, and nothing chosen.
 	const fig = wholeFile(w, "figures/fig.svg");
 	await expect(fig).toContainText("Needs a choice");
-	await expect(fig.getByRole("figure")).toHaveCount(2);
-	await expect(fig.getByRole("figure").nth(0)).toContainText("Mine");
-	await expect(fig.getByRole("figure").nth(1)).toContainText("GitHub's");
-	await expect(fig.getByRole("figure").nth(1)).toContainText("Ada Example");
+	await expect(fig.locator("label")).toHaveCount(2);
+	await expect(fig.locator("label").nth(0)).toContainText("Mine");
+	await expect(fig.locator("label").nth(1)).toContainText("GitHub's");
+	await expect(fig.locator("label").nth(1)).toContainText("Ada Example");
 	const source = async (n: number) =>
 		decodeURIComponent(
 			atob(
@@ -1456,19 +1456,28 @@ test("Both sides changed a figure, One side deleted a file, Choices after a relo
 	expect(await source(0)).toBe(svg("orange"));
 	expect(await source(1)).toBe(svg("teal"));
 	await expect(fig.getByRole("radio", { checked: true })).toHaveCount(0);
-	await expect(fig.locator("label")).toHaveText(["Mine", "GitHub's"]);
-	await fig
-		.getByRole("button", {
-			name: "Enlarge GitHub's version of figures/fig.svg",
-		})
-		.click();
+	await expect(fig.getByRole("radio").nth(0)).toHaveAccessibleName("Mine");
+	await expect(fig.getByRole("radio").nth(1)).toHaveAccessibleName("GitHub's");
+	// The magnifying glass shows over a picture under the pointer, and enlarges
+	// it without choosing it.
+	const glass = fig.getByRole("button", {
+		name: "Enlarge GitHub's version of figures/fig.svg",
+	});
 	const zoom = page.getByRole("dialog", { name: "figures/fig.svg" });
+	await expect(glass).toHaveCSS("opacity", "0");
+	await fig.getByRole("img").nth(1).hover();
+	await expect(glass).toHaveCSS("opacity", "1");
+	await glass.click();
 	await expect(zoom.getByRole("img")).toBeVisible();
 	await page.keyboard.press("Escape");
 	await expect(zoom).toBeHidden();
 	await expect(w).toBeVisible();
+	await expect(fig.getByRole("radio", { checked: true })).toHaveCount(0);
 
-	await pickFile(fig, "GitHub's").check();
+	// A click anywhere else on a version, its picture included, chooses it.
+	await fig.getByRole("img").nth(1).click();
+	await expect(pickFile(fig, "GitHub's")).toBeChecked();
+	await expect(zoom).toBeHidden();
 	await expect(fig).toContainText("Resolved");
 	await expect.poll(() => onDisk(server, "figures/fig.svg")).toBe(svg("teal"));
 	await expect(w).toContainText("1 passage and 1 file need a choice.");
@@ -1478,16 +1487,16 @@ test("Both sides changed a figure, One side deleted a file, Choices after a relo
 	await expect(cut).toContainText(
 		"You deleted this file, and Ada Example changed it.",
 	);
-	await expect(cut.getByRole("figure").nth(0)).toContainText("Deleted");
+	await expect(cut.locator("label").nth(0)).toContainText("Deleted");
 	await expect(cut.getByRole("img")).toHaveCount(1);
-	await expect(cut.locator("label")).toHaveText([
-		"Delete the file",
-		"Keep the file",
-	]);
+	await expect(cut.locator("label").nth(0)).toContainText("Delete the file");
+	await expect(cut.locator("label").nth(1)).toContainText("Keep the file");
+	await expect(cut.locator("label").nth(1)).toContainText("GitHub's");
 	await expect(cut.getByRole("radio", { checked: true })).toHaveCount(0);
 	expect(onDisk(server, "figures/cut.pdf")).toBe(redrawn);
 	const cutOnDisk = () => existsSync(join(dir, "figures/cut.pdf"));
-	await pickFile(cut, "Delete the file").check();
+	await cut.getByText("Deleted", { exact: true }).click();
+	await expect(pickFile(cut, "Delete the file")).toBeChecked();
 	await expect.poll(cutOnDisk).toBe(false);
 	await pickFile(cut, "Keep the file").check();
 	await expect.poll(cutOnDisk).toBe(true);
@@ -1616,7 +1625,8 @@ test("A text file that is not UTF-8, A file Revisions cannot show, Download a ve
 	await expect(w).toContainText("3 files need a choice.");
 
 	const old = wholeFile(w, "old.tex");
-	await expect(old.locator("label")).toHaveText(["main", "notes"]);
+	await expect(old.getByRole("radio").nth(0)).toHaveAccessibleName("main");
+	await expect(old.getByRole("radio").nth(1)).toHaveAccessibleName("notes");
 	await expect(old.locator("pre")).toHaveText(["café main", "café notes"]);
 	await expect(old).toContainText(
 		"drops every change the other side made to this file",
@@ -1624,10 +1634,10 @@ test("A text file that is not UTF-8, A file Revisions cannot show, Download a ve
 	await expect(old).toContainText("UTF-8");
 
 	const plot = wholeFile(w, "plot.eps");
-	await expect(plot.getByRole("figure").nth(1)).toContainText(
+	await expect(plot.locator("label").nth(1)).toContainText(
 		"Revisions can't show it",
 	);
-	await expect(plot.getByRole("figure").nth(1)).toContainText("EPS");
+	await expect(plot.locator("label").nth(1)).toContainText("EPS");
 	const downloading = page.waitForEvent("download");
 	await plot
 		.getByRole("button", { name: "Download the version on notes of plot.eps" })
@@ -1635,6 +1645,7 @@ test("A text file that is not UTF-8, A file Revisions cannot show, Download a ve
 	const download = await downloading;
 	expect(download.suggestedFilename()).toBe("plot (notes).eps");
 	expect(readFileSync(await download.path()).equals(eps("notes"))).toBe(true);
+	await expect(plot.getByRole("radio", { checked: true })).toHaveCount(0);
 
 	// The page notices a figure drawn again by itself, and other files when the
 	// user comes back to it.
@@ -1653,7 +1664,8 @@ test("A text file that is not UTF-8, A file Revisions cannot show, Download a ve
 	await back();
 	await expect(plot).not.toContainText(changed);
 	await pickFile(fig, "notes").check();
-	await pickFile(old, "main").check();
+	await old.locator("pre").nth(0).click();
+	await expect(pickFile(old, "main")).toBeChecked();
 	await pickFile(plot, "notes").check();
 	await expect(w).toContainText(RESOLVED);
 	await w.getByRole("button", { name: "Commit", exact: true }).click();

@@ -65,40 +65,59 @@ export function WholeCard({
 						? "Both sides changed this file, and it is not UTF-8 text, so its passages can't be combined. Choosing one version drops every change the other side made to this file. Saving the file as UTF-8 lets Revisions combine it next time."
 						: `Both sides changed this ${f.kind === "figure" ? "figure" : "file"}, and the two can't be combined. Choose the version to keep.`}
 			</p>
-			<div className="combine-sides">
-				{SIDES.map((side) => (
-					<figure key={side}>
-						<figcaption>
-							<b>{sides[side]}</b>
-							{f[side].author && (
-								<span className="muted">
-									{f[side].author}, <When iso={f[side].date} />
-								</span>
+			<fieldset className="combine-sides">
+				<legend className="visually-hidden">Version of the file</legend>
+				{SIDES.map((side) => {
+					const option = !deleted
+						? sides[side]
+						: f[side].deleted
+							? "Delete the file"
+							: "Keep the file";
+					const label = versionOf(sides, side, f.path);
+					// The whole panel is the option's label, so a click anywhere on
+					// it chooses it, except on the buttons in it.
+					return (
+						<label key={side} className="combine-side">
+							<span className="combine-side-head">
+								<input
+									type="radio"
+									name={name}
+									aria-label={option}
+									checked={f.chosen === side}
+									onChange={() => onChoose(side)}
+								/>
+								<b>{option}</b>
+								{deleted && <span>{sides[side]}</span>}
+								{f[side].author && (
+									<span className="muted">
+										{f[side].author}, <When iso={f[side].date} />
+									</span>
+								)}
+							</span>
+							{f[side].deleted ? (
+								<p className="combine-version muted">Deleted</p>
+							) : (
+								<>
+									<Version
+										id={id}
+										file={f}
+										side={side}
+										label={label}
+										onZoom={() => setZoomed(side)}
+									/>
+									<Download
+										id={id}
+										file={f}
+										side={side}
+										name={sides[side]}
+										label={label}
+									/>
+								</>
 							)}
-						</figcaption>
-						{f[side].deleted ? (
-							<p className="combine-version muted">Deleted</p>
-						) : (
-							<>
-								<Version
-									id={id}
-									file={f}
-									side={side}
-									label={versionOf(sides, side, f.path)}
-									onZoom={() => setZoomed(side)}
-								/>
-								<Download
-									id={id}
-									file={f}
-									side={side}
-									name={sides[side]}
-									label={versionOf(sides, side, f.path)}
-								/>
-							</>
-						)}
-					</figure>
-				))}
-			</div>
+						</label>
+					);
+				})}
+			</fieldset>
 			{f.changed && (
 				<p className="help">
 					This file changed on your computer during the merge. That version
@@ -106,32 +125,6 @@ export function WholeCard({
 					change afterwards.
 				</p>
 			)}
-			<fieldset className="segmented">
-				<legend className="visually-hidden">Version of the file</legend>
-				{SIDES.map((side) => (
-					<label
-						key={side}
-						className="version"
-						title={
-							deleted || short(sides[side]) === sides[side]
-								? undefined
-								: sides[side]
-						}
-					>
-						<input
-							type="radio"
-							name={name}
-							checked={f.chosen === side}
-							onChange={() => onChoose(side)}
-						/>
-						{deleted
-							? f[side].deleted
-								? "Delete the file"
-								: "Keep the file"
-							: short(sides[side])}
-					</label>
-				))}
-			</fieldset>
 			{zoomed && (
 				<FigureZoom
 					id={id}
@@ -144,12 +137,6 @@ export function WholeCard({
 		</section>
 	);
 }
-
-/** The longest option name shown whole. */
-const SHORT = 24;
-/** A long branch name, shortened for its button. */
-export const short = (label: string) =>
-	label.length > SHORT ? `${label.slice(0, SHORT - 1)}…` : label;
 
 /** One side's version: the picture, the text, or what is known of a file
  * Revisions cannot show. */
@@ -181,14 +168,21 @@ function Version({
 			if (kind === "other") throw new Error("not shown");
 			const url = await figureUrl(id, path, blob, side);
 			return (
-				<button
-					type="button"
-					className="combine-version"
-					aria-label={`Enlarge ${label}`}
-					onClick={onZoom}
-				>
+				<div className="combine-version combine-picture">
 					<img src={url} alt={label} />
-				</button>
+					<button
+						type="button"
+						className="combine-zoom"
+						aria-label={`Enlarge ${label}`}
+						title="Enlarge"
+						onClick={onZoom}
+					>
+						<svg className="icon" viewBox="0 0 16 16" aria-hidden="true">
+							<path d="M10.5 10.5 14 14M4.5 6.75h4.5M6.75 4.5v4.5" />
+							<circle cx="6.75" cy="6.75" r="4.75" />
+						</svg>
+					</button>
+				</div>
 			);
 		};
 		show()
