@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import {
+	mkdirSync,
 	mkdtempSync,
 	readFileSync,
 	renameSync,
@@ -7,7 +8,7 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import type { Locator, Page } from "@playwright/test";
 import {
 	test as base,
@@ -1316,6 +1317,57 @@ test("Merge this branch into another, Preview a conflict, Merge with a conflict,
 	expect(git(dir, "branch", "--show-current")).toBe("main");
 	expect(git(dir, "rev-parse", "HEAD")).toBe(main);
 	expect(git(dir, "status", "--porcelain")).toBe("");
+});
+
+/** Commits `files` on the current branch of the copy at `dir`; one that is
+ * null is deleted. */
+function commitFiles(
+	dir: string,
+	subject: string,
+	files: Record<string, string | Uint8Array | null>,
+) {
+	for (const [path, data] of Object.entries(files)) {
+		if (data === null) rmSync(join(dir, path), { force: true });
+		else {
+			mkdirSync(dirname(join(dir, path)), { recursive: true });
+			writeFileSync(join(dir, path), data);
+		}
+	}
+	git(dir, "add", "-A");
+	git(dir, "commit", "--quiet", "-m", subject);
+}
+
+test("Preview a file that needs a choice: a figure both branches changed and one that a branch deleted are listed as needing a choice, beside a file that changes cleanly, with no diff", async ({
+	page,
+	server,
+}) => {
+	await open(page);
+	const dir = server.paper;
+	commitFiles(dir, "Figures", { "a.png": "\0base", "b.png": "\0base" });
+	git(dir, "switch", "--quiet", "-c", "notes");
+	commitFiles(dir, "Redraw", {
+		"a.png": "\0theirs",
+		"b.png": "\0theirs",
+		"notes.tex": "% my notes\n",
+	});
+	git(dir, "switch", "--quiet", "main");
+	commitFiles(dir, "Main redraw", { "a.png": "\0mine", "b.png": null });
+	const p = await openPanel(page);
+	await expect(history(page)).toContainText("Main redraw");
+	await p.getByRole("button", { name: "Merge…" }).click();
+	const w = mergeWindow(page);
+	await pick(w, "notes").click();
+	await expect(w).toContainText("3 files change. 2 files need a choice.");
+	const files = w.getByRole("list", { name: "Files the merge changes" });
+	await expect(files.getByRole("listitem")).toHaveText([
+		/a\.png.*needs a choice/,
+		/b\.png.*needs a choice/,
+		/notes\.tex.*changes cleanly/,
+	]);
+	await files.getByRole("button", { name: "a.png" }).click();
+	await expect(w).toContainText(
+		"This file can't be combined. After Merge, you choose which version to keep",
+	);
 });
 
 test("Nothing to merge, Move forward only, Changed since the preview: a branch main already has offers no Merge, a branch only ahead moves main forward with no merge commit, and one that moved after the preview is not merged until the refreshed preview is confirmed", async ({

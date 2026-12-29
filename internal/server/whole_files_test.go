@@ -1,6 +1,7 @@
 package server
 
 import (
+	"fmt"
 	"net/http/httptest"
 	"net/url"
 	"os"
@@ -343,5 +344,35 @@ func TestChoosingADeletionStaysInTheCopy(t *testing.T) {
 	h.choose(t, "figs/cut.png", "theirs")
 	if data, _ := os.ReadFile(filepath.Join(outside, "cut.png")); string(data) != oursPNG {
 		t.Fatal("a file outside the copy was removed")
+	}
+}
+
+// Scenario: Preview a file that needs a choice. The preview names each whole
+// file, even one that would stay as the target has it, and changes nothing.
+func TestPreviewNamesTheFilesThatNeedAChoice(t *testing.T) {
+	h := newOpened(t)
+	set(t, h.clone, map[string]string{"fig.png": basePNG, "cut.png": basePNG, "gone.bib": "% base\n"})
+	gitIn(t, h.clone, "switch", "--quiet", "-c", "notes")
+	set(t, h.clone, map[string]string{"fig.png": theirsPNG, "cut.png": theirsPNG, "gone.bib": "", "notes.tex": "my notes\n"})
+	gitIn(t, h.clone, "switch", "--quiet", "main")
+	set(t, h.clone, map[string]string{"fig.png": oursPNG, "cut.png": "", "gone.bib": "% main's\n"})
+	before := copyState(t, h.clone)
+
+	p := ok[struct {
+		Files []struct {
+			Path, Diff          string
+			Choice              bool
+			Combined, Conflicts int
+		}
+	}](t, h.previewMerge(t, testRepo, "notes", "into"))
+	var got []string
+	for _, f := range p.Files {
+		got = append(got, fmt.Sprint(f.Path, " ", f.Choice, " ", f.Diff != "", " ", f.Combined+f.Conflicts))
+	}
+	if want := []string{"cut.png true false 0", "fig.png true false 0", "gone.bib true false 0", "notes.tex false true 0"}; !slices.Equal(got, want) {
+		t.Fatalf("files (path, choice, has a diff, passages) = %q, want %q", got, want)
+	}
+	if copyState(t, h.clone) != before {
+		t.Fatal("the preview changed the copy")
 	}
 }

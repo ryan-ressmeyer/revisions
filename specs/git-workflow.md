@@ -53,6 +53,7 @@ Setting commits aside on a new branch, the way out of a conflict that this spec 
 - **Finished branch.** A local branch whose GitHub branch was removed, whose commits are all kept on GitHub, and which has no uncommitted changes when it is the current branch.
 - **Local-only project.** A linked repository whose `origin` is not a repository on GitHub, or which has no `origin`.
 - **Passage.** The run of whole lines that one conflict covers after Get latest or Merge…, as Git groups the lines both sides changed.
+- **Whole file.** A conflicted file that cannot be merged by words, so one side's version of it is chosen: a figure, a file that is not UTF-8 text, or a file that one side deleted and the other changed [19].
 - **Split point.** The newest commit that two branches share, where the history graph shows one leaving the other (their merge base).
 
 ### The move prompt
@@ -140,9 +141,9 @@ A choice or an edit in a card is saved to the file as typing in the editor is, w
 - **The preview.** Once a branch is picked, one line gives the outcome:
   - "`<target>` already has everything on `<source>`. Nothing to merge."
   - "`<target>` moves forward to include N commits. No merge commit."
-  - "N files change.", followed by how many passages combine automatically and how many need a choice, when any do.
+  - "N files change.", followed by how many passages combine automatically, how many passages need a choice, and how many whole files need a choice, when any do.
 
-  Below it, each file the merge would change on the target is listed with its result: changes cleanly, N passages combine, or N passages need a choice. Clicking a file shows what the merge would change in it, in the diff view of Commit…, with a passage that needs a choice shown as both versions. When the merge goes into another branch, the preview says "You'll be switched to `<target>`." When GitHub has commits on the target that this computer lacks, it says to use Get latest on the target before sending. The preview is worked out from Git's objects, as the word merge would do it, and changes no file, branch, or index [15, Q3; 16].
+  Below it, each file the merge would change on the target is listed with its result: changes cleanly, N passages combine, N passages need a choice, or, for a whole file, needs a choice. Clicking a file shows what the merge would change in it, in the diff view of Commit…, with a passage that needs a choice shown as both versions. For a whole file it says instead that the file cannot be combined and that the choice comes after Merge [19]. When the merge goes into another branch, the preview says "You'll be switched to `<target>`." When GitHub has commits on the target that this computer lacks, it says to use Get latest on the target before sending. The preview is worked out from Git's objects, as the word merge would do it, and changes no file, branch, or index [15, Q3; 16].
 - **Merge**, disabled until a branch or commit is picked and when there is nothing to merge, and **Cancel**.
 
 The window has no description. The merge's description is "Merge `<source>` into `<target>`", and it is edited, when the merge stops on a conflict, at the top of Combine changes [17].
@@ -511,7 +512,7 @@ While a merge from Get latest is unfinished, Revisions SHALL offer Save mine on 
 
 ### Requirement: Merge branches
 
-Revisions SHALL offer Merge… in Changes & history, except on a snapshot and during an unfinished merge. Its window SHALL let the user choose between merging another branch into the current one and merging the current one into another, and SHALL let them pick the other branch, on this computer or on GitHub, by clicking its row on the history graph, condensed to the commits that the chosen direction could move, with branch tips and split points always shown. When merging into the current branch, it SHALL also let them pick an earlier commit that the current branch lacks, to merge the other branch only up to it. Once a branch or commit is picked, the window SHALL preview the outcome without changing any file, branch, or index: nothing to merge, a move forward with no merge commit, or the files that change, each with its result and its diff, counting the passages that combine and those that need a choice. It SHALL say when the merge switches to another branch, and when GitHub has commits on the target that this computer lacks. The window SHALL NOT show a description. The merge's description SHALL be "Merge `<source>` into `<target>`", editable only in Combine changes. Merge SHALL be a move. A merge into another branch SHALL switch to it first and stay on it. A merge that Git completes SHALL be committed at once with the description, and a conflict SHALL open Combine changes with the sides named by their branches. Revisions SHALL merge nothing when either branch moved after the preview, except the branch that holds a picked earlier commit, and SHALL NOT send anything [15; 17].
+Revisions SHALL offer Merge… in Changes & history, except on a snapshot and during an unfinished merge. Its window SHALL let the user choose between merging another branch into the current one and merging the current one into another, and SHALL let them pick the other branch, on this computer or on GitHub, by clicking its row on the history graph, condensed to the commits that the chosen direction could move, with branch tips and split points always shown. When merging into the current branch, it SHALL also let them pick an earlier commit that the current branch lacks, to merge the other branch only up to it. Once a branch or commit is picked, the window SHALL preview the outcome without changing any file, branch, or index: nothing to merge, a move forward with no merge commit, or the files that change, each with its result and its diff, counting the passages that combine and those that need a choice, and naming every whole file that needs a choice. It SHALL say when the merge switches to another branch, and when GitHub has commits on the target that this computer lacks. The window SHALL NOT show a description. The merge's description SHALL be "Merge `<source>` into `<target>`", editable only in Combine changes. Merge SHALL be a move. A merge into another branch SHALL switch to it first and stay on it. A merge that Git completes SHALL be committed at once with the description, and a conflict SHALL open Combine changes with the sides named by their branches. Revisions SHALL merge nothing when either branch moved after the preview, except the branch that holds a picked earlier commit, and SHALL NOT send anything [15; 17].
 
 #### Scenario: Merge a branch into this one
 
@@ -527,6 +528,11 @@ Revisions SHALL offer Merge… in Changes & history, except on a snapshot and du
 
 - WHEN the user picks a branch whose commits change the same words as the current branch's in one passage, and different words in another passage
 - THEN the preview says that one passage combines automatically and one needs a choice, lists the file with those counts, shows its diff on a click, and no file, branch, or index has changed
+
+#### Scenario: Preview a file that needs a choice
+
+- WHEN the user picks a branch that changed a figure the current branch also changed, and changed a file that the current branch deleted
+- THEN the preview counts two files that need a choice and lists both as needing one, and no file, branch, or index has changed
 
 #### Scenario: Merge with a conflict
 
@@ -913,3 +919,4 @@ Force-push SHALL list the remote commits it will erase and SHALL use `--force-wi
 - [16] `git-merge-tree(1)`, Git 2.53.0.
 - [17] `notes/feedback-sandbox-02.md`. The owner's walkthroughs of Merge… against a fake GitHub, and the four changes approved, 2026-12-11.
 - [18] The owner's report of 2026-12-11 that Changes & history covered the panes in a window half a screen wide and on a phone, and the owner's choices: the panes in the middle of the bar, moving aside only as far as needed, over the panes midway between the files and Changes & history; and a third row only when what you do cannot fit, over a third row below a fixed width, a row that scrolls sideways, or icons.
+- [19] `notes/grill-whole-file-conflicts-01.md`. Interview on conflicts over figures and other files that cannot be merged by words, 2026-12-28. Q numbers refer to its questions.

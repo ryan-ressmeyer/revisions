@@ -198,7 +198,10 @@ export interface MergePreview {
 		combined: number;
 		/** Passages that need a choice. */
 		conflicts: number;
-		/** From the target's version to the merged one. */
+		/** A file that cannot be merged by words: one side's version of it
+		 * is chosen after the merge starts. */
+		choice: boolean;
+		/** From the target's version to the merged one; "" for a choice. */
 		diff: string;
 	}[];
 	/** Names both branches' commits; the merge is refused if either moved. */

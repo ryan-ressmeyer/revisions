@@ -61,23 +61,29 @@ function outcome(p: MergePreview): string {
 		return `${p.target} moves forward to include ${plural(p.commits, "commit", "commits")}. No merge commit.`;
 	const combined = p.files.reduce((n, f) => n + f.combined, 0);
 	const conflicts = p.files.reduce((n, f) => n + f.conflicts, 0);
-	const passages = [];
+	const choices = p.files.filter((f) => f.choice).length;
+	const said = [];
 	if (combined)
-		passages.push(
+		said.push(
 			`${plural(combined, "passage combines", "passages combine")} automatically`,
 		);
 	if (conflicts)
-		passages.push(
+		said.push(
 			combined
 				? `${conflicts} ${conflicts === 1 ? "needs" : "need"} a choice`
 				: `${plural(conflicts, "passage needs", "passages need")} a choice`,
 		);
+	if (choices)
+		said.push(`${plural(choices, "file needs", "files need")} a choice`);
 	const files = `${plural(p.files.length, "file changes", "files change")}.`;
-	return passages.length ? `${files} ${passages.join(", and ")}.` : files;
+	const last = said.pop();
+	if (!last) return files;
+	return `${files} ${said.length ? `${said.join(", ")}, and ${last}` : last}.`;
 }
 
 /** What the merge does to one file. */
 function result(f: MergePreview["files"][number]): string {
+	if (f.choice) return "needs a choice";
 	const said = [];
 	if (f.combined)
 		said.push(plural(f.combined, "passage combines", "passages combine"));
@@ -484,7 +490,15 @@ export function MergeDialog({
 											: `GitHub has ${plural(preview.behind, "commit", "commits")} on ${preview.target} that this computer lacks. Use Get latest on ${preview.target} before sending.`}
 									</p>
 								)}
-								{shown && <DiffView diff={shown.diff} />}
+								{shown?.choice ? (
+									<p className="help">
+										This file can't be combined. After Merge, you choose which
+										version to keep, or whether to keep it at all when one side
+										deleted it.
+									</p>
+								) : (
+									shown && <DiffView diff={shown.diff} />
+								)}
 							</>
 						)}
 					</section>

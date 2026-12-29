@@ -221,7 +221,8 @@ type PreviewFile struct {
 	Path      string `json:"path"`
 	Combined  int    `json:"combined"`  // passages whose edits all combine
 	Conflicts int    `json:"conflicts"` // passages that need a choice
-	Diff      string `json:"diff"`      // from the target's version to the merged one
+	Choice    bool   `json:"choice"`    // a whole file, of which one side is chosen
+	Diff      string `json:"diff"`      // from the target's version to the merged one; "" for a choice
 }
 
 // PreviewMerge works out what merging the commit source into the commit target
@@ -255,31 +256,36 @@ func PreviewMerge(ctx context.Context, dir, target, source string, labels Labels
 	}
 	counted := map[string]PreviewFile{}
 	for _, u := range unmergedPaths(records) {
-		if !u.bothSides() {
-			continue // Git's handling, which its tree holds
-		}
-		f, text, err := u.wordMerge(ctx, dir, labels)
+		whole, err := u.whole(ctx, dir)
 		if err != nil {
 			return nil, err
 		}
-		blob := u.blobs[2] // a file that is not text keeps the target's version
-		if text {
-			c := PreviewFile{Path: u.path}
-			for _, p := range f.Passages {
-				if p.Yours == p.GitHub {
-					c.Combined++
-				} else {
-					c.Conflicts++
-				}
+		if whole {
+			counted[u.path] = PreviewFile{Path: u.path, Choice: true}
+		}
+		if whole || !u.bothSides() {
+			continue
+		}
+		f, _, err := u.wordMerge(ctx, dir, labels)
+		if err != nil {
+			return nil, err
+		}
+		c := PreviewFile{Path: u.path}
+		for _, p := range f.Passages {
+			if p.Yours == p.GitHub {
+				c.Combined++
+			} else {
+				c.Conflicts++
 			}
-			counted[u.path] = c
-			merged := filepath.Join(scratch, "merged")
-			if err := os.WriteFile(merged, []byte(f.Text()), 0o600); err != nil {
-				return nil, err
-			}
-			if blob, err = git(ctx, dir, "hash-object", "-w", "--no-filters", "--", merged); err != nil {
-				return nil, err
-			}
+		}
+		counted[u.path] = c
+		merged := filepath.Join(scratch, "merged")
+		if err := os.WriteFile(merged, []byte(f.Text()), 0o600); err != nil {
+			return nil, err
+		}
+		blob, err := git(ctx, dir, "hash-object", "-w", "--no-filters", "--", merged)
+		if err != nil {
+			return nil, err
 		}
 		if _, err := run(ctx, dir, Auth{}, index, "update-index", "--add", "--cacheinfo", u.modes[2]+","+strings.TrimSpace(blob)+","+u.path); err != nil {
 			return nil, err
@@ -293,12 +299,24 @@ func PreviewMerge(ctx context.Context, dir, target, source string, labels Labels
 	if err != nil {
 		return nil, err
 	}
+	// A whole file is listed even where Git's tree has it as the target does.
+	paths := strings.Split(names, "\x00")
+	for path, f := range counted {
+		if f.Choice {
+			paths = append(paths, path)
+		}
+	}
+	slices.Sort(paths)
 	files := []PreviewFile{}
-	for path := range strings.SplitSeq(names, "\x00") {
+	for _, path := range slices.Compact(paths) {
 		if path == "" {
 			continue
 		}
 		f, ok := counted[path]
+		if f.Choice {
+			files = append(files, f)
+			continue
+		}
 		if !ok {
 			f = PreviewFile{Path: path}
 		}
