@@ -98,6 +98,8 @@ func (s *Server) registerGit(mux *http.ServeMux) {
 	mux.HandleFunc("POST "+R+"/git/pull", change(remote(s.gitPull)))
 	mux.HandleFunc("POST "+R+"/git/merge/abort", change(s.gitMergeAbort))
 	mux.HandleFunc("GET "+R+"/git/merge", read(s.gitMergeInfo))
+	mux.HandleFunc("GET "+R+"/git/merge/file", read(s.gitMergeFile))
+	mux.HandleFunc("POST "+R+"/git/merge/choose", change(s.gitMergeChoose))
 	mux.HandleFunc("GET "+R+"/git/merge/preview", read(s.gitMergePreview))
 	mux.HandleFunc("POST "+R+"/git/merge", change(s.gitMergeBranch))
 	mux.HandleFunc("POST "+R+"/git/merge/use-github", change(remote(s.gitUseGitHub)))
@@ -540,7 +542,69 @@ func (s *Server) gitMergeInfo(w http.ResponseWriter, r *http.Request, id workspa
 		gitFailed(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"authors": authors, "suggestedBranch": setAsideName(ctx, dir), "files": files, "branchMerge": branchMerge})
+	whole, err := gitx.Whole(ctx, dir)
+	if err != nil {
+		gitFailed(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"authors": authors, "suggestedBranch": setAsideName(ctx, dir), "files": files, "whole": whole, "branchMerge": branchMerge})
+}
+
+// wholeFailed answers a failure of a request that names a side's version of a
+// whole file, or returns false when there is none.
+func wholeFailed(w http.ResponseWriter, err error) bool {
+	switch {
+	case errors.Is(err, gitx.ErrNotWhole):
+		writeError(w, http.StatusNotFound, "not_found", "This merge has no such version of that file to choose.")
+	case err != nil:
+		gitFailed(w, err)
+	}
+	return err != nil
+}
+
+// wholeRequest refuses a request for a version of a whole file outside a
+// merge, and one that names neither side.
+func wholeRequest(w http.ResponseWriter, r *http.Request, dir, version string) bool {
+	_, merging, _ := gitx.Resolve(r.Context(), dir, "MERGE_HEAD")
+	switch {
+	case !merging:
+		writeError(w, http.StatusConflict, "not_merging", "No merge is in progress.")
+	case version != "mine" && version != "theirs":
+		badRequest(w, `The version is "mine" or "theirs".`)
+	default:
+		return true
+	}
+	return false
+}
+
+// gitMergeFile answers GET R/git/merge/file: the bytes of one side's version
+// of a whole file. path only picks among the merge's whole files, and the
+// bytes come from Git's objects, so it reaches no other file.
+func (s *Server) gitMergeFile(w http.ResponseWriter, r *http.Request, id workspace.RepoID, dir string) {
+	path, version := r.URL.Query().Get("path"), r.URL.Query().Get("version")
+	if !wholeRequest(w, r, dir, version) {
+		return
+	}
+	data, err := gitx.WholeVersion(r.Context(), dir, path, version)
+	if !wholeFailed(w, err) {
+		serveBytes(w, r, path, []byte(data), workspace.Hash([]byte(data)))
+	}
+}
+
+// gitMergeChoose answers POST R/git/merge/choose.
+func (s *Server) gitMergeChoose(w http.ResponseWriter, r *http.Request, id workspace.RepoID, dir string) {
+	var body struct {
+		Path    string `json:"path"`
+		Version string `json:"version"`
+	}
+	if !readJSON(w, r, &body) {
+		return
+	}
+	if s.holdSaves(func() bool {
+		return wholeRequest(w, r, dir, body.Version) && !wholeFailed(w, gitx.Choose(r.Context(), dir, body.Path, body.Version))
+	}) {
+		s.writeStatus(w, r, id, dir)
+	}
 }
 
 // fromGetLatest returns the commit of the current branch's GitHub branch while

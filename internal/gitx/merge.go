@@ -9,7 +9,6 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"unicode/utf8"
 )
 
 // Passage is one run of whole lines that both sides changed, merged again with
@@ -48,9 +47,9 @@ var GetLatest = Labels{"Yours", "GitHub's"}
 
 // unmerged is one path that Git could not merge.
 type unmerged struct {
-	path  string
-	mode  string    // that of the collaborator's version, stage 2
-	blobs [4]string // at stages 1 to 3, the common ancestor, ours, and theirs
+	path string
+	// At stages 1 to 3: the common ancestor, ours, and theirs.
+	modes, blobs [4]string
 }
 
 // unmergedPaths reads records "<mode> <blob> <stage>\t<path>", as
@@ -71,20 +70,18 @@ func unmergedPaths(records []string) []*unmerged {
 			byPath[path] = u
 			paths = append(paths, u)
 		}
-		u.blobs[f[2][0]-'0'] = f[1]
-		if f[2] == "2" {
-			u.mode = f[0]
-		}
+		stage := f[2][0] - '0'
+		u.modes[stage], u.blobs[stage] = f[0], f[1]
 	}
 	return paths
 }
 
-// bothSides reports whether both sides have the path. One deleted on a side
-// keeps Git's handling.
+// bothSides reports whether both sides have the path.
 func (u *unmerged) bothSides() bool { return u.blobs[2] != "" && u.blobs[3] != "" }
 
 // wordMerge merges the path again by words from its three versions. text is
-// false, and nothing is merged, when a version is not UTF-8 without a NUL byte.
+// false, and nothing is merged, for a figure and when a version is not UTF-8
+// without a NUL byte.
 //
 // ponytail: stages are read as Git stores them, so a working tree that
 // converts line endings (core.autocrlf on Windows) gets the stored ones in the
@@ -92,18 +89,14 @@ func (u *unmerged) bothSides() bool { return u.blobs[2] != "" && u.blobs[3] != "
 // `git cat-file --filters` if that shows up as noise; it also runs smudge
 // filters, which may reach the network.
 func (u *unmerged) wordMerge(ctx context.Context, dir string, labels Labels) (f MergedFile, text bool, err error) {
-	var version [4]string
-	for i := 1; i <= 3; i++ {
-		if u.blobs[i] != "" {
-			if version[i], err = git(ctx, dir, "cat-file", "blob", u.blobs[i]); err != nil {
-				return f, false, err
-			}
-		}
-		if !utf8.ValidString(version[i]) || strings.Contains(version[i], "\x00") {
-			return f, false, nil
-		}
+	if isFigure(u.path) {
+		return f, false, nil
 	}
-	f, err = mergeFile(ctx, u.path, version[1], version[2], version[3], labels)
+	v, err := u.versions(ctx, dir)
+	if err != nil || !areText(v) {
+		return f, false, err
+	}
+	f, err = mergeFile(ctx, u.path, v[1], v[2], v[3], labels)
 	return f, err == nil, err
 }
 
@@ -161,7 +154,8 @@ func CombineWords(ctx context.Context, dir string, labels Labels) error {
 
 // ChangesOutsideMerge lists what undoing the merge and then moving the files
 // from the commit head to the commit target would lose: files changed during
-// the merge outside its conflicts, and files outside Git that target adds.
+// the merge outside its conflicts, whole files changed on disk during it, and
+// files outside Git that target adds.
 //
 // ponytail: every file changed during the merge outside its conflicts is
 // listed, even one that neither side touched, which undoing the merge and
@@ -196,7 +190,10 @@ func ChangesOutsideMerge(ctx context.Context, dir, head, target string) ([]strin
 	if err != nil {
 		return nil, err
 	}
-	lost := []string{}
+	lost, err := changedWhole(ctx, dir)
+	if err != nil {
+		return nil, err
+	}
 	for p := range changed {
 		if changed[p] && !unmerged[p] {
 			lost = append(lost, p)
@@ -284,7 +281,7 @@ func PreviewMerge(ctx context.Context, dir, target, source string, labels Labels
 				return nil, err
 			}
 		}
-		if _, err := run(ctx, dir, Auth{}, index, "update-index", "--add", "--cacheinfo", u.mode+","+strings.TrimSpace(blob)+","+u.path); err != nil {
+		if _, err := run(ctx, dir, Auth{}, index, "update-index", "--add", "--cacheinfo", u.modes[2]+","+strings.TrimSpace(blob)+","+u.path); err != nil {
 			return nil, err
 		}
 	}
@@ -313,12 +310,15 @@ func PreviewMerge(ctx context.Context, dir, target, source string, labels Labels
 	return files, nil
 }
 
-// MergeNote is what Revisions keeps about a merge that Merge… started, since
-// Git keeps no branch names for a merge in progress.
+// MergeNote is what Revisions keeps about a merge in progress, since Git keeps
+// neither branch names nor choices for one. From, Into, and Message are "" for
+// a merge that Merge… did not start.
 type MergeNote struct {
 	From    string `json:"from"`    // the branch it takes in
 	Into    string `json:"into"`    // the current branch
 	Message string `json:"message"` // the description given to Merge…
+	// The side chosen, "mine" or "theirs", for each whole file by its path.
+	Choices map[string]string `json:"choices,omitempty"`
 	// HEAD and MERGE_HEAD when it stopped, so that the note of an earlier
 	// merge is ignored.
 	Head      string `json:"head"`
@@ -349,24 +349,40 @@ func NoteMerge(ctx context.Context, dir string, note MergeNote) error {
 
 // MergeNoted returns the note of the merge in progress, and false when the
 // merge is not one that Merge… started.
-//
-// ponytail: the note outlives its merge, which a later merge with the same
-// HEAD and MERGE_HEAD would take for its own; Merge removes it, so only a
-// merge started outside Revisions can. Remove it on commit and abort too if
-// that ever happens.
 func MergeNoted(ctx context.Context, dir string) (MergeNote, bool) {
+	note, ok := mergeNote(ctx, dir)
+	return note, ok && note.From != ""
+}
+
+// mergeNote returns the note of the merge in progress, or an empty one and
+// false when there is none.
+//
+// ponytail: a merge undone outside Revisions leaves its note, which the same
+// merge started again outside Revisions would take for its own. Undoing and
+// starting a merge here remove it.
+func mergeNote(ctx context.Context, dir string) (MergeNote, bool) {
 	var note MergeNote
 	path, err := notePath(ctx, dir)
 	if err != nil {
-		return note, false
+		return MergeNote{}, false
 	}
 	data, err := os.ReadFile(path)
 	if err != nil || json.Unmarshal(data, &note) != nil {
-		return note, false
+		return MergeNote{}, false
 	}
 	head, _, _ := Resolve(ctx, dir, "HEAD")
 	merging, inMerge, _ := Resolve(ctx, dir, "MERGE_HEAD")
-	return note, inMerge && note.Head == head && note.MergeHead == merging
+	if !inMerge || note.Head != head || note.MergeHead != merging {
+		return MergeNote{}, false
+	}
+	return note, true
+}
+
+// dropNote removes the note of a merge that is over.
+func dropNote(ctx context.Context, dir string) {
+	if path, err := notePath(ctx, dir); err == nil {
+		os.Remove(path)
+	}
 }
 
 // mergeFile merges by lines, as Git groups a conflict's lines, and then merges

@@ -146,6 +146,12 @@ func (s *Server) getFile(w http.ResponseWriter, r *http.Request) {
 		writeWorkspaceError(w, err)
 		return
 	}
+	serveBytes(w, r, rel, data, hash)
+}
+
+// serveBytes answers with the bytes of a version of the repository file rel,
+// whose hash is given, as untrusted content.
+func serveBytes(w http.ResponseWriter, r *http.Request, rel string, data []byte, hash string) {
 	contentType := contentTypes[strings.ToLower(path.Ext(rel))]
 	if contentType == "" {
 		contentType = "application/octet-stream"

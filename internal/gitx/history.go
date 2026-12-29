@@ -157,6 +157,7 @@ func Discard(ctx context.Context, dir string) error {
 	if _, err := git(ctx, dir, "reset", "--quiet", "--hard"); err != nil {
 		return err
 	}
+	dropNote(ctx, dir)
 	_, err := git(ctx, dir, "clean", "--quiet", "-fd")
 	return err
 }
@@ -167,9 +168,7 @@ func Discard(ctx context.Context, dir string) error {
 // identity for a merge commit when Git has none configured. It drops the note
 // of an earlier merge.
 func Merge(ctx context.Context, dir, ref, message string, fallback Identity) error {
-	if path, err := notePath(ctx, dir); err == nil {
-		os.Remove(path)
-	}
+	dropNote(ctx, dir)
 	args := []string{"merge", "--quiet", "--no-edit"}
 	if message != "" {
 		args = append(args, "-m", message)
@@ -183,8 +182,23 @@ func Merge(ctx context.Context, dir, ref, message string, fallback Identity) err
 	return err
 }
 
-// MergeAbort abandons the merge in progress.
+// MergeAbort abandons the merge in progress and the choices made in it. A
+// whole file changed on disk during the merge stays, as an uncommitted change.
 func MergeAbort(ctx context.Context, dir string) error {
-	_, err := git(ctx, dir, "merge", "--abort")
-	return err
+	changed, err := changedWhole(ctx, dir)
+	if err != nil {
+		return err
+	}
+	if len(changed) > 0 {
+		// With its index entry as in HEAD, Git takes the file for the
+		// user's own change, which it keeps; an unmerged one it overwrites.
+		if _, err := git(ctx, dir, append([]string{"--literal-pathspecs", "reset", "--quiet", "--"}, changed...)...); err != nil {
+			return err
+		}
+	}
+	if _, err := git(ctx, dir, "merge", "--abort"); err != nil {
+		return err
+	}
+	dropNote(ctx, dir)
+	return nil
 }

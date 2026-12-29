@@ -134,12 +134,19 @@ func Fetch(ctx context.Context, dir string, auth Auth, refspecs ...string) error
 }
 
 // Commit stages every change and commits it, concluding a merge when one is
-// in progress. Git's configured identity wins; fallback is used without one.
+// in progress with the version chosen of each whole file. Git's configured
+// identity wins; fallback is used without one.
 func Commit(ctx context.Context, dir, message string, fallback Identity) error {
-	if _, err := git(ctx, dir, "add", "-A"); err != nil {
+	choices, err := stageChoices(ctx, dir)
+	if err != nil {
 		return err
 	}
-	_, err := run(ctx, dir, Auth{}, identityEnv(ctx, dir, fallback), "commit", "-m", message)
+	for _, args := range append([][]string{{"add", "-A"}}, choices...) {
+		if _, err := git(ctx, dir, args...); err != nil {
+			return err
+		}
+	}
+	_, err = run(ctx, dir, Auth{}, identityEnv(ctx, dir, fallback), "commit", "-m", message)
 	return err
 }
 
