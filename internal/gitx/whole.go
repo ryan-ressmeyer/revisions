@@ -3,12 +3,14 @@ package gitx
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
 	"slices"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -41,12 +43,49 @@ type WholeFile struct {
 // progress, or a side that deleted it where its version is asked for.
 var ErrNotWhole = errors.New("not a whole file of this merge")
 
-// Figures are never merged by words, whatever they hold: a blend of two is a
-// figure that nobody made.
+// Figures are never merged by words or lines, whatever they hold: a blend of
+// two is a figure that nobody made.
 var figureExts = []string{".png", ".jpg", ".jpeg", ".gif", ".svg", ".pdf", ".eps", ".ps"}
 
 func isFigure(name string) bool {
 	return slices.Contains(figureExts, strings.ToLower(path.Ext(name)))
+}
+
+// stopOnFigures writes, into the folder scratch, an attributes file that has
+// Git stop on a figure both sides changed, and returns the environment that has
+// one command read it. It takes the place of the user's own global attributes,
+// so it starts with those. The repository's .gitattributes still wins over it.
+func stopOnFigures(ctx context.Context, dir, scratch string) ([]string, error) {
+	own, err := git(ctx, dir, "config", "--type=path", "--get", "core.attributesFile")
+	if err != nil && !exited(err, 1) { // 1 when it is not set
+		return nil, err
+	}
+	// `git var GIT_ATTR_GLOBAL` names the default too, but only since Git 2.41.
+	if own = strings.TrimSuffix(own, "\n"); own == "" {
+		config := os.Getenv("XDG_CONFIG_HOME")
+		if config == "" {
+			home, _ := os.UserHomeDir()
+			config = filepath.Join(home, ".config")
+		}
+		own = filepath.Join(config, "git", "attributes")
+	}
+	text, err := os.ReadFile(own)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
+	}
+	text = append(text, '\n')
+	for _, ext := range figureExts {
+		text = append(text, '*', '.')
+		for _, c := range ext[1:] { // in either case, wherever Git heeds it
+			text = fmt.Appendf(text, "[%c%c]", c, unicode.ToUpper(c))
+		}
+		text = append(text, " -merge\n"...)
+	}
+	file := filepath.Join(scratch, "attributes")
+	if err := os.WriteFile(file, text, 0o600); err != nil {
+		return nil, err
+	}
+	return []string{"GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=core.attributesFile", "GIT_CONFIG_VALUE_0=" + file}, nil
 }
 
 // Larger text is not offered for reading in a card.

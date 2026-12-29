@@ -11,8 +11,8 @@ import {
 	useState,
 } from "react";
 import type { RepoId } from "../api/client";
-import { getFile } from "../api/repo";
-import { figureUrl } from "./figures";
+import type { SideName } from "../api/git";
+import { figureBytes, figureUrl } from "./figures";
 
 /** The most the figure is enlarged beyond fitting the window. */
 const MAX = 8;
@@ -55,6 +55,7 @@ export function FigureZoom({
 	id,
 	path,
 	version,
+	side,
 	onClose,
 }: {
 	id: RepoId;
@@ -62,6 +63,8 @@ export function FigureZoom({
 	path: string;
 	/** The file's `fileVersion`; a new one is drawn in place of the old. */
 	version: string;
+	/** Shows a side's version of the merge in progress; `version` is its blob. */
+	side?: SideName;
 	onClose: () => void;
 }) {
 	const dialog = useRef<HTMLDialogElement>(null);
@@ -101,20 +104,20 @@ export function FigureZoom({
 	}, []);
 	useEffect(() => {
 		let live = true;
-		figureUrl(id, path, version).then(
+		figureUrl(id, path, version, side).then(
 			(u) => live && setUrl(u),
 			() => {},
 		);
 		return () => {
 			live = false;
 		};
-	}, [id, path, version]);
+	}, [id, path, version, side]);
 
 	// biome-ignore lint/correctness/useExhaustiveDependencies: read the file again when its version changes
 	useEffect(() => {
 		if (!path.toLowerCase().endsWith(".pdf")) return;
 		let cancelled = false;
-		const task = getFile(id, path).then(({ bytes }) =>
+		const task = figureBytes(id, path, side).then((bytes) =>
 			getDocument({ data: new Uint8Array(bytes) }),
 		);
 		task
@@ -129,7 +132,7 @@ export function FigureZoom({
 			setPage(null);
 			task.then((t) => t.destroy()).catch(() => {});
 		};
-	}, [id, path, version]);
+	}, [id, path, version, side]);
 
 	useEffect(() => {
 		const el = stageRef.current;

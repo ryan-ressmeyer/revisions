@@ -2,6 +2,7 @@
 // API client (with the token) and are shown through blob URLs.
 import { getDocument } from "pdfjs-dist";
 import type { RepoId } from "../api/client";
+import { gitMergeVersion, type SideName } from "../api/git";
 import { getFile, type ProjectFile } from "../api/repo";
 
 const types: Record<string, string> = {
@@ -22,8 +23,13 @@ export const fileVersion = (f: ProjectFile) => `${f.size} ${f.modified}`;
 // the project was last loaded with, so an older one is never asked for again.
 const cache = new Map<string, { version: string; url: Promise<string> }>();
 
+/** The bytes of the figure at `path`: the file's, or those of one side's
+ * version of it in the merge in progress. */
+export const figureBytes = async (id: RepoId, path: string, side?: SideName) =>
+	side ? gitMergeVersion(id, path, side) : (await getFile(id, path)).bytes;
+
 /**
- * A URL showing the figure at `path`: its own bytes for PNG, JPEG, GIF and
+ * A URL showing the figure at `path`, or a `side`'s version of it: its own bytes for PNG, JPEG, GIF and
  * SVG, or the first page of a PDF drawn to a PNG. Rejects for other formats.
  * The URL of an older `version` stops working once the new one is ready; an
  * image already showing it keeps its picture.
@@ -32,11 +38,12 @@ export function figureUrl(
 	id: RepoId,
 	path: string,
 	version: string,
+	side?: SideName,
 ): Promise<string> {
-	const key = `${id}\n${path}`;
+	const key = `${id}\n${path}\n${side ?? ""}`;
 	const old = cache.get(key);
 	if (old?.version === version) return old.url;
-	const entry = { version, url: load(id, path) };
+	const entry = { version, url: load(id, path, side) };
 	cache.set(key, entry);
 	entry.url.then(
 		() => old?.url.then(URL.revokeObjectURL, () => {}),
@@ -47,11 +54,15 @@ export function figureUrl(
 	return entry.url;
 }
 
-async function load(id: RepoId, path: string): Promise<string> {
+async function load(
+	id: RepoId,
+	path: string,
+	side?: SideName,
+): Promise<string> {
 	const ext = path.slice(path.lastIndexOf(".") + 1).toLowerCase();
 	const type = types[ext];
 	if (!type && ext !== "pdf") throw new Error(`Cannot show .${ext} figures.`);
-	const { bytes } = await getFile(id, path);
+	const bytes = await figureBytes(id, path, side);
 	// An SVG is a document that can hold script. A blob: URL has the app's
 	// origin, so an SVG opened from it on its own (Open image in new tab)
 	// could read the page token; a data: URL opens in an opaque origin.

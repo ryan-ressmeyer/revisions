@@ -25,7 +25,7 @@ const plain: Record<string, string> = {
 	no_push_permission:
 		"Your GitHub account can read this manuscript but not change it. Ask the author to give your account write access.",
 	conflicts:
-		"Some files still contain conflict markers, the lines that start with <<<<<<< or >>>>>>>. Edit them to keep the text you want, then commit.",
+		"Some files still need a choice. Make it in Combine changes, or, in a text file, edit out the lines that start with <<<<<<< and >>>>>>>, then commit.",
 	nothing_to_commit: "There are no changes to commit.",
 	branch_exists:
 		"A branch with that name already exists. Choose another name, or switch to that branch.",

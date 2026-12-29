@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import {
+	existsSync,
 	mkdirSync,
 	mkdtempSync,
 	readFileSync,
@@ -15,6 +16,7 @@ import {
 	editorText,
 	expect,
 	type Fake,
+	onePagePdf,
 	openFileName,
 	openFromTree,
 	PAPER,
@@ -80,6 +82,11 @@ function coauthor(fake: Fake) {
 			writeFileSync(join(dir, path), text);
 			git(dir, "add", path);
 			git(dir, "commit", "--quiet", "-m", subject);
+			git(dir, "push", "--quiet", "origin", "HEAD");
+		},
+		/** {@link commitFiles}, and pushes. */
+		commit(subject: string, files: Record<string, string | Uint8Array | null>) {
+			commitFiles(dir, subject, files);
 			git(dir, "push", "--quiet", "origin", "HEAD");
 		},
 		remove: () => rmSync(dir, { recursive: true, force: true }),
@@ -940,7 +947,7 @@ test("Edit in the editor: the window closes and leaves the merge unfinished with
 	await p.getByRole("button", { name: /Uncommitted changes/ }).click();
 	await p.getByRole("button", { name: "Commit", exact: true }).click();
 	await expect(
-		p.getByRole("alert").filter({ hasText: "still contain conflict markers" }),
+		p.getByRole("alert").filter({ hasText: "still need a choice" }),
 	).toBeVisible();
 
 	const text = await editorText(page);
@@ -953,7 +960,7 @@ test("Edit in the editor: the window closes and leaves the merge unfinished with
 	await page.keyboard.press("Control+a");
 	await page.keyboard.insertText(resolved);
 	await expect(saveStatus(page)).toHaveText("Saved");
-	await expect(banner).toContainText("No passage needs a choice");
+	await expect(banner).toContainText("Nothing needs a choice");
 	await banner.getByRole("button", { name: "Combine changes…" }).click();
 	await expect(passage(w, 1)).toContainText("edited by hand");
 	await expect(passage(w, 1)).toContainText("No conflict block is left");
@@ -1368,6 +1375,263 @@ test("Preview a file that needs a choice: a figure both branches changed and one
 	await expect(w).toContainText(
 		"This file can't be combined. After Merge, you choose which version to keep",
 	);
+});
+
+const svg = (color: string) =>
+	`<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100"><rect width="200" height="100" fill="${color}"/></svg>\n`;
+/** The card of a file that cannot be merged by words. */
+const wholeFile = (w: Locator, path: string) =>
+	w.getByRole("region", { name: `Versions of ${path}` });
+const pickFile = (card: Locator, name: string) =>
+	card.getByRole("radio", { name, exact: true });
+
+test("Both sides changed a figure, One side deleted a file, Choices after a reload: beside a text conflict, each file has a card with both versions and nothing chosen, a figure enlarges, the choices are kept through a reload, and the commit holds the versions chosen", async ({
+	page,
+	github,
+	server,
+}) => {
+	const other = coauthor(github);
+	other.commit("Figures", {
+		"figures/fig.svg": svg("gray"),
+		"figures/cut.pdf": onePagePdf(),
+	});
+	await open(page);
+	const dir = server.paper;
+	const redrawn = onePagePdf().replace("0 0 1 rg", "1 0 0 rg");
+	other.commit("Ada redraws", {
+		"figures/fig.svg": svg("teal"),
+		"figures/cut.pdf": redrawn,
+	});
+	other.push("Their title", TITLE, "\\title{Their Title}");
+	other.remove();
+	commitFiles(dir, "Mine", {
+		"figures/fig.svg": svg("orange"),
+		"figures/cut.pdf": null,
+		"main.tex": onDisk(server).replace(TITLE, "\\title{My Title}"),
+	});
+	let p = await openPanel(page);
+	await expect(history(page)).toContainText("Mine");
+	await p.getByRole("button", { name: "Get latest" }).click();
+	const w = combineWindow(page);
+	await expect(w).toContainText("1 passage and 2 files need a choice.");
+	const commitButton = w.getByRole("button", { name: "Commit", exact: true });
+	await expect(commitButton).toBeDisabled();
+
+	// The figure: both versions, who made them, and nothing chosen.
+	const fig = wholeFile(w, "figures/fig.svg");
+	await expect(fig).toContainText("Needs a choice");
+	await expect(fig.getByRole("figure")).toHaveCount(2);
+	await expect(fig.getByRole("figure").nth(0)).toContainText("Mine");
+	await expect(fig.getByRole("figure").nth(1)).toContainText("GitHub's");
+	await expect(fig.getByRole("figure").nth(1)).toContainText("Ada Example");
+	const source = async (n: number) =>
+		decodeURIComponent(
+			atob(
+				((await fig.getByRole("img").nth(n).getAttribute("src")) ?? "").replace(
+					"data:image/svg+xml;base64,", // never a blob: URL
+					"",
+				),
+			),
+		);
+	await expect(fig.getByRole("img")).toHaveCount(2);
+	expect(await source(0)).toBe(svg("orange"));
+	expect(await source(1)).toBe(svg("teal"));
+	await expect(fig.getByRole("radio", { checked: true })).toHaveCount(0);
+	await expect(fig.locator("label")).toHaveText(["Mine", "GitHub's"]);
+	await fig
+		.getByRole("button", {
+			name: "Enlarge GitHub's version of figures/fig.svg",
+		})
+		.click();
+	const zoom = page.getByRole("dialog", { name: "figures/fig.svg" });
+	await expect(zoom.getByRole("img")).toBeVisible();
+	await page.keyboard.press("Escape");
+	await expect(zoom).toBeHidden();
+	await expect(w).toBeVisible();
+
+	await pickFile(fig, "GitHub's").check();
+	await expect(fig).toContainText("Resolved");
+	await expect.poll(() => onDisk(server, "figures/fig.svg")).toBe(svg("teal"));
+	await expect(w).toContainText("1 passage and 1 file need a choice.");
+
+	// The deletion: who did what, and the changed version kept until a choice.
+	const cut = wholeFile(w, "figures/cut.pdf");
+	await expect(cut).toContainText(
+		"You deleted this file, and Ada Example changed it.",
+	);
+	await expect(cut.getByRole("figure").nth(0)).toContainText("Deleted");
+	await expect(cut.getByRole("img")).toHaveCount(1);
+	await expect(cut.locator("label")).toHaveText([
+		"Delete the file",
+		"Keep the file",
+	]);
+	await expect(cut.getByRole("radio", { checked: true })).toHaveCount(0);
+	expect(onDisk(server, "figures/cut.pdf")).toBe(redrawn);
+	const cutOnDisk = () => existsSync(join(dir, "figures/cut.pdf"));
+	await pickFile(cut, "Delete the file").check();
+	await expect.poll(cutOnDisk).toBe(false);
+	await pickFile(cut, "Keep the file").check();
+	await expect.poll(cutOnDisk).toBe(true);
+	await pickFile(cut, "Delete the file").check();
+	await expect.poll(cutOnDisk).toBe(false);
+	await expect(w).toContainText("1 passage needs a choice.");
+
+	await page.reload();
+	await expect(editor(page)).toBeVisible({ timeout: 15_000 });
+	p = await openPanel(page);
+	await expect(mergeBanner(page)).toContainText("1 passage needs a choice");
+	await mergeBanner(page)
+		.getByRole("button", { name: "Combine changes…" })
+		.click();
+	await expect(pickFile(fig, "GitHub's")).toBeChecked();
+	await expect(pickFile(cut, "Delete the file")).toBeChecked();
+	await expect(commitButton).toBeDisabled();
+	await passage(w, 1).getByRole("radio", { name: "Mine", exact: true }).check();
+	await expect(w).toContainText(RESOLVED);
+	await commitButton.click();
+	await expect(w).toBeHidden();
+	expect(git(dir, "show", "HEAD:figures/fig.svg")).toBe(svg("teal").trim());
+	expect(git(dir, "ls-tree", "--name-only", "HEAD", "figures/")).not.toContain(
+		"cut.pdf",
+	);
+	expect(
+		git(dir, "rev-list", "--parents", "-1", "HEAD").split(" "),
+	).toHaveLength(3);
+	expect(git(dir, "status", "--porcelain")).toBe("");
+});
+
+test("Commit without a choice, Close after choosing a file: the commit form is refused and points to Combine changes, and closing the window after a choice asks first, then undoes the merge", async ({
+	page,
+	github,
+	server,
+}) => {
+	const other = coauthor(github);
+	other.commit("Figure", { "fig.svg": svg("gray") });
+	await open(page);
+	other.commit("Ada redraws", { "fig.svg": svg("teal") });
+	other.remove();
+	commitFiles(server.paper, "Mine", { "fig.svg": svg("orange") });
+	const mine = git(server.paper, "rev-parse", "HEAD");
+	let p = await openPanel(page);
+	await expect(history(page)).toContainText("Mine");
+	await p.getByRole("button", { name: "Get latest" }).click();
+	const w = combineWindow(page);
+	await expect(w).toContainText("1 file needs a choice.");
+	await expect(w).toContainText("meet in the files below");
+
+	// A reload leaves the merge unfinished with the window closed.
+	await page.reload();
+	await expect(editor(page)).toBeVisible({ timeout: 15_000 });
+	p = await openPanel(page);
+	await expect(mergeBanner(page)).toContainText("1 file needs a choice");
+	await p.getByRole("button", { name: /Uncommitted changes/ }).click();
+	await p.getByRole("button", { name: "Commit", exact: true }).click();
+	await expect(
+		p.getByRole("alert").filter({ hasText: "still need a choice" }),
+	).toContainText("Combine changes");
+	expect(git(server.paper, "rev-parse", "HEAD")).toBe(mine);
+
+	await mergeBanner(page)
+		.getByRole("button", { name: "Combine changes…" })
+		.click();
+	await pickFile(wholeFile(w, "fig.svg"), "GitHub's").check();
+	await expect(w).toContainText(RESOLVED);
+	await w.getByRole("button", { name: "Close and undo this merge" }).click();
+	const ask = page.getByRole("dialog", { name: "Close and undo this merge?" });
+	await expect(ask).toContainText("Your choices will be lost.");
+	await ask.getByRole("button", { name: "Cancel" }).click();
+	await expect(w).toBeVisible();
+	await w.getByRole("button", { name: "Close and undo this merge" }).click();
+	await ask.getByRole("button", { name: "Undo this merge" }).click();
+	await expect(w).toBeHidden();
+	await expect(mergeBanner(page)).toBeHidden();
+	expect(onDisk(server, "fig.svg")).toBe(svg("orange"));
+	expect(git(server.paper, "status", "--porcelain")).toBe("");
+	expect(git(server.paper, "rev-parse", "HEAD")).toBe(mine);
+});
+
+test("A text file that is not UTF-8, A file Revisions cannot show, Download a version, A file changed during the merge: after Merge… the cards name the branches, warn what one version drops, show the text, and offer each version's bytes, and a figure drawn again meanwhile stays as an uncommitted change", async ({
+	page,
+	server,
+}) => {
+	await open(page);
+	const dir = server.paper;
+	const pdf = (rgb: string) => onePagePdf().replace("0 0 1 rg", `${rgb} rg`);
+	const latin1 = (s: string) => Buffer.from(s, "latin1");
+	const eps = (s: string) => Buffer.from(`%!PS\r\n${s}\0\xff\r\n`, "latin1");
+	commitFiles(dir, "Base", {
+		"old.tex": latin1("caf\xe9 one\n"),
+		"plot.eps": eps("base"),
+		"fig.pdf": pdf("0 0 1"),
+	});
+	git(dir, "switch", "--quiet", "-c", "notes");
+	commitFiles(dir, "Notes", {
+		"old.tex": latin1("caf\xe9 notes\n"),
+		"plot.eps": eps("notes"),
+		"fig.pdf": pdf("0 1 0"),
+	});
+	git(dir, "switch", "--quiet", "main");
+	commitFiles(dir, "Main", {
+		"old.tex": latin1("caf\xe9 main\n"),
+		"plot.eps": eps("main"),
+		"fig.pdf": pdf("1 0 0"),
+	});
+	const p = await openPanel(page);
+	await expect(history(page)).toContainText("Main");
+	await p.getByRole("button", { name: "Merge…" }).click();
+	const m = mergeWindow(page);
+	await pick(m, "notes").click();
+	await m.getByRole("button", { name: "Merge", exact: true }).click();
+	const w = combineWindow(page);
+	await expect(w).toContainText("3 files need a choice.");
+
+	const old = wholeFile(w, "old.tex");
+	await expect(old.locator("label")).toHaveText(["main", "notes"]);
+	await expect(old.locator("pre")).toHaveText(["café main", "café notes"]);
+	await expect(old).toContainText(
+		"drops every change the other side made to this file",
+	);
+	await expect(old).toContainText("UTF-8");
+
+	const plot = wholeFile(w, "plot.eps");
+	await expect(plot.getByRole("figure").nth(1)).toContainText(
+		"Revisions can't show it",
+	);
+	await expect(plot.getByRole("figure").nth(1)).toContainText("EPS");
+	const downloading = page.waitForEvent("download");
+	await plot
+		.getByRole("button", { name: "Download the version on notes of plot.eps" })
+		.click();
+	const download = await downloading;
+	expect(download.suggestedFilename()).toBe("plot (notes).eps");
+	expect(readFileSync(await download.path()).equals(eps("notes"))).toBe(true);
+
+	// The page notices a figure drawn again by itself, and other files when the
+	// user comes back to it.
+	const changed = "This file changed on your computer during the merge.";
+	const back = () =>
+		page.evaluate(() => window.dispatchEvent(new Event("focus")));
+	const fig = wholeFile(w, "fig.pdf");
+	await expect(fig.getByRole("img")).toHaveCount(2);
+	await expect(fig).not.toContainText(changed);
+	writeFileSync(join(dir, "fig.pdf"), pdf("1 0 1"));
+	await expect(fig).toContainText(changed);
+	writeFileSync(join(dir, "plot.eps"), eps("again"));
+	await back();
+	await expect(plot).toContainText(changed);
+	writeFileSync(join(dir, "plot.eps"), eps("main"));
+	await back();
+	await expect(plot).not.toContainText(changed);
+	await pickFile(fig, "notes").check();
+	await pickFile(old, "main").check();
+	await pickFile(plot, "notes").check();
+	await expect(w).toContainText(RESOLVED);
+	await w.getByRole("button", { name: "Commit", exact: true }).click();
+	await expect(w).toBeHidden();
+	expect(git(dir, "show", "HEAD:fig.pdf")).toBe(pdf("0 1 0").trim());
+	expect(onDisk(server, "fig.pdf")).toBe(pdf("1 0 1"));
+	expect(readFileSync(join(dir, "plot.eps")).equals(eps("notes"))).toBe(true);
+	expect(git(dir, "status", "--porcelain")).toBe("M fig.pdf");
 });
 
 test("Nothing to merge, Move forward only, Changed since the preview: a branch main already has offers no Merge, a branch only ahead moves main forward with no merge commit, and one that moved after the preview is not merged until the refreshed preview is confirmed", async ({

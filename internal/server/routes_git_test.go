@@ -653,34 +653,6 @@ func TestPullLeavesOverlappingWordsInAConflictBlock(t *testing.T) {
 	}
 }
 
-// A conflicted file that is not UTF-8 text keeps the collaborator's version,
-// and a file deleted on one side keeps Git's handling: the changed version,
-// which counts as resolved.
-func TestPullKeepsYourVersionOfFilesThatAreNotText(t *testing.T) {
-	h := newOpened(t)
-	author := h.authorClone(t)
-	authorCommit(t, author, "latin1.tex", "caf\xe9 one\n")
-	ok[statusBody](t, h.call(t, "POST", testRepo+"/git/pull", nil))
-	authorCommit(t, author, "latin1.tex", "caf\xe9 three\n")
-	gitIn(t, author, "rm", "--quiet", "refs.bib")
-	gitIn(t, author, "commit", "--quiet", "-m", "Remove the bibliography")
-	gitIn(t, author, "push", "--quiet", "origin", "HEAD")
-	write(t, h.clone, "latin1.tex", "caf\xe9 two\n")
-	write(t, h.clone, "refs.bib", "% the collaborator's references\n")
-	h.commit(t, "Collaborator edit")
-
-	st := ok[statusBody](t, h.call(t, "POST", testRepo+"/git/pull", nil))
-	if data, _ := os.ReadFile(filepath.Join(h.clone, "latin1.tex")); string(data) != "caf\xe9 two\n" {
-		t.Fatalf("latin1.tex = %q", data)
-	}
-	if data, _ := os.ReadFile(filepath.Join(h.clone, "refs.bib")); string(data) != "% the collaborator's references\n" {
-		t.Fatalf("refs.bib = %q", data)
-	}
-	if !st.Merging || len(*st.Conflicts) != 0 {
-		t.Fatalf("status: %+v", st)
-	}
-}
-
 // Scenario: Send during a merge. Pushing would send the branch as it was before
 // Get latest, which GitHub rejects, and a force-push would erase the commits
 // the merge is taking in.
@@ -1668,6 +1640,7 @@ type mergePreviewBody struct {
 	Files                  []struct {
 		Path                string
 		Combined, Conflicts int
+		Choice              bool
 		Diff                string
 	}
 }

@@ -57,7 +57,13 @@ import {
 	refChips,
 	tipBranches,
 } from "../core/graph/refs";
-import { CombineWindow, passagesWord, useCombine } from "./Combine";
+import {
+	anyLeft,
+	CombineWindow,
+	type Left,
+	leftWord,
+	useCombine,
+} from "./Combine";
 import { DiffView } from "./Diff";
 import { explain, failure, isCode } from "./errors";
 import { MergeDialog } from "./Merge";
@@ -164,6 +170,8 @@ export function GitPanel({
 		id,
 		status?.merging ? status.head : "",
 		state?.hashes,
+		state?.tree,
+		setStatus,
 	);
 	const heading = useRef<HTMLHeadingElement>(null);
 	/** A merge Merge… started, whose sides are branches. */
@@ -694,6 +702,7 @@ export function GitPanel({
 
 			{combining && status?.merging && (
 				<CombineWindow
+					id={id}
 					combine={combine}
 					local={local}
 					busy={busy === "commit" || busy === "abort"}
@@ -1034,8 +1043,8 @@ function MergeBanner({
 	onAbort,
 	onUseGitHub,
 }: {
-	/** Passages that still need a choice; null until known. */
-	left: number | null;
+	/** What still needs a choice; null until known. */
+	left: Left | null;
 	busy: boolean;
 	/** For a merge Merge… started; null after Get latest. */
 	branches: MergeInfo["branchMerge"];
@@ -1057,15 +1066,16 @@ function MergeBanner({
 					) : (
 						"Your changes and the latest from GitHub are being combined."
 					)
-				) : left > 0 ? (
+				) : anyLeft(left) ? (
 					<>
-						<b>{passagesWord(left)}</b> before this merge can be committed:
-						there, {sides} change the same words.
+						<b>{leftWord(left)}</b> before this merge can be committed: there,{" "}
+						{sides} {left.files ? "can't be combined" : "change the same words"}
+						.
 					</>
 				) : (
 					<>
-						<b>{passagesWord(left)}.</b> Read how {sides} were combined, then
-						commit to finish.
+						<b>{leftWord(left)}.</b> Read how {sides} were combined, then commit
+						to finish.
 					</>
 				)}
 			</p>
@@ -1422,8 +1432,8 @@ function ChangesView({
 					/>
 					{status.merging && (
 						<p className="help">
-							Committing finishes the merge. Revisions refuses while a file
-							still has conflict markers.
+							Committing finishes the merge. Revisions refuses while a passage
+							or a file still needs a choice in Combine changes.
 						</p>
 					)}
 					{!status.permissions.push && !status.authError && !isLocal(id) && (
@@ -1595,6 +1605,9 @@ export function Modal({
 			aria-labelledby={titleId}
 			className={review ? "review" : wide ? "wide" : undefined}
 			onCancel={(e) => {
+				// React also passes on the cancel of a dialog inside this one, such
+				// as an enlarged figure, which closes by itself.
+				if (e.target !== e.currentTarget) return;
 				e.preventDefault();
 				if (!busyRef.current) closeRef.current();
 			}}

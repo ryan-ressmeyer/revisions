@@ -1897,6 +1897,66 @@ button.danger-button:hover:not(:disabled) {
 	margin: 0 0 0.5rem;
 }
 
+/* A whole file's two versions: side by side at one size, or stacked where the
+   window is narrow. */
+.combine-sides {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 1fr));
+	gap: 0.75rem;
+	margin-bottom: 0.5rem;
+}
+
+.combine-sides figure {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+	margin: 0;
+}
+
+.combine-sides figcaption {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0 0.5rem;
+	margin-bottom: 0.25rem;
+	font-size: 0.85rem;
+	overflow-wrap: anywhere;
+}
+
+.combine-version {
+	box-sizing: border-box;
+	width: 100%;
+	height: 15rem;
+	margin: 0 0 0.25rem;
+	padding: 0.5rem;
+	border: 1px solid var(--border);
+	border-radius: 6px;
+	overflow: auto;
+}
+
+p.combine-version {
+	display: grid;
+	place-content: center;
+	text-align: center;
+}
+
+pre.combine-version {
+	font-family: var(--mono);
+	font-size: 0.85rem;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+button.combine-version {
+	background: #fff;
+	cursor: zoom-in;
+}
+
+.combine-version img {
+	width: 100%;
+	height: 100%;
+	object-fit: contain;
+}
+
 /* The box is a textarea over a copy of its text that holds the marks, so the
    marks sit behind the words they mark. */
 .combine-box {

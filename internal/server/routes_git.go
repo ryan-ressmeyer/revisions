@@ -397,7 +397,7 @@ func (s *Server) gitCommit(w http.ResponseWriter, r *http.Request, id workspace.
 		case !ok:
 		case len(st.Conflicts) > 0:
 			writeError(w, http.StatusConflict, "conflicts",
-				"Some files still contain conflict markers (<<<<<<< and >>>>>>>). Edit them to keep the text you want, then commit.",
+				"Some files still need a choice. Make it in Combine changes, or, in a text file, edit out the conflict markers (<<<<<<< and >>>>>>>), then commit.",
 				map[string]any{"files": st.Conflicts})
 		case !st.Dirty():
 			writeError(w, http.StatusConflict, "nothing_to_commit", "There are no changes to commit.")

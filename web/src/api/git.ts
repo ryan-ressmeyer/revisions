@@ -1,7 +1,7 @@
 // The Git and pull-request routes under R of the contract in
 // specs/architecture.md. Every POST under git/ answers with the new status.
 import type { MergedFile } from "../core/merge/merge";
-import { type AuthProblem, json, type RepoId } from "./client";
+import { type AuthProblem, json, type RepoId, send } from "./client";
 
 const R = (id: RepoId) => `/api/repos/${id}`;
 
@@ -156,6 +156,54 @@ export function gitMergeAbort(id: RepoId): Promise<GitStatus> {
 	return op("POST", `${R(id)}/git/merge/abort`);
 }
 
+/** A side of a merge: the current branch, or the one it takes in. */
+export type SideName = "mine" | "theirs";
+
+/** One side's version of a {@link WholeFile}. */
+export interface WholeSide {
+	deleted: boolean;
+	/** Names the version's content; "" when deleted. */
+	blob: string;
+	size: number;
+	/** Who last changed or deleted it on this side, and when; "" if unknown. */
+	author: string;
+	date: string;
+}
+
+/** A conflicted file of which one side's version is chosen. */
+export interface WholeFile {
+	path: string;
+	kind: "figure" | "text" | "other";
+	mine: WholeSide;
+	theirs: WholeSide;
+	/** "" before a choice. */
+	chosen: SideName | "";
+	/** The file on disk is neither version, so something changed it during
+	 * the merge, and Revisions leaves it alone. */
+	changed: boolean;
+}
+
+/** The bytes of one side's version of a whole file. Errors: 404 `not_found`,
+ * 409 `not_merging`. */
+export async function gitMergeVersion(
+	id: RepoId,
+	path: string,
+	version: SideName,
+): Promise<ArrayBuffer> {
+	const q = new URLSearchParams({ path, version });
+	return (await send("GET", `${R(id)}/git/merge/file?${q}`)).arrayBuffer();
+}
+
+/** Chooses a side's version of a whole file. Errors: 404 `not_found`, 409
+ * `not_merging`. */
+export function gitMergeChoose(
+	id: RepoId,
+	path: string,
+	version: SideName,
+): Promise<GitStatus> {
+	return op("POST", `${R(id)}/git/merge/choose`, { path, version });
+}
+
 /** What the merge in progress needs. */
 export interface MergeInfo {
 	/** The authors of the incoming commits, newest first. */
@@ -164,6 +212,8 @@ export interface MergeInfo {
 	suggestedBranch: string;
 	/** Each conflicted text file, merged again by words from Git's stages. */
 	files: MergedFile[];
+	/** Each conflicted file that cannot be merged by words. */
+	whole: WholeFile[];
 	/** For a merge Merge… started: the branch it takes in, the current
 	 * branch, which name the sides, and its description. Null after Get latest. */
 	branchMerge: { from: string; into: string; message: string } | null;

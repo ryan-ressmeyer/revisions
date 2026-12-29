@@ -249,8 +249,8 @@ func TestChosenVersionIsCommittedByteForByte(t *testing.T) {
 	}
 }
 
-// Scenarios: A file changed during the merge, Undo with a file changed during
-// the merge. It is never written to: whatever is chosen, it is an uncommitted
+// Scenarios: A file changed during the merge, A figure changed during the
+// merge. It is never written to: whatever is chosen, it is an uncommitted
 // change once the merge is over.
 func TestFileChangedDuringAMerge(t *testing.T) {
 	const redrawn = "\x89PNG\x00redrawn by a script"
@@ -374,5 +374,83 @@ func TestPreviewNamesTheFilesThatNeedAChoice(t *testing.T) {
 	}
 	if copyState(t, h.clone) != before {
 		t.Fatal("the preview changed the copy")
+	}
+}
+
+// Scenarios: Both sides changed a figure, Commit without a choice. The merge
+// waits for a choice of each whole file, whatever the disk holds meanwhile:
+// the collaborator's version, or the changed one of a file one side deleted.
+func TestCommitWaitsForAChoiceOfEachWholeFile(t *testing.T) {
+	h := newOpened(t)
+	st := h.divergeAll(t,
+		map[string]string{"fig.png": basePNG, "latin1.tex": "caf\xe9 one\n", "gone.bib": "% base\n", "cut.png": basePNG, "para.tex": "One two three.\n"},
+		map[string]string{"fig.png": oursPNG, "latin1.tex": "caf\xe9 two\n", "gone.bib": "% mine\n", "cut.png": "", "para.tex": "One TWO three.\n"},
+		map[string]string{"fig.png": theirsPNG, "latin1.tex": "caf\xe9 three\n", "gone.bib": "", "cut.png": theirsPNG, "para.tex": "One deux three.\n"})
+	if want := []string{"cut.png", "fig.png", "gone.bib", "latin1.tex", "para.tex"}; !st.Merging || !slices.Equal(*st.Conflicts, want) {
+		t.Fatalf("status: %+v, conflicts %v, want %v", st, *st.Conflicts, want)
+	}
+	if h.onDisk("fig.png") != oursPNG || h.onDisk("latin1.tex") != "caf\xe9 two\n" || h.onDisk("gone.bib") != "% mine\n" || h.onDisk("cut.png") != theirsPNG {
+		t.Fatalf("files before a choice: %q", tree(t, h.clone))
+	}
+
+	refused := func(files ...string) {
+		t.Helper()
+		e := errorBody(t, h.call(t, "POST", testRepo+"/git/commit", map[string]string{"message": "Combine"}), 409, "conflicts")
+		if fmt.Sprint(e["files"]) != fmt.Sprint(files) || !strings.Contains(e["message"].(string), "Combine changes") {
+			t.Fatalf("refused with %v, want it for %v", e, files)
+		}
+	}
+	refused("cut.png", "fig.png", "gone.bib", "latin1.tex", "para.tex")
+	write(t, h.clone, "para.tex", "One 2 three.\n")
+	refused("cut.png", "fig.png", "gone.bib", "latin1.tex")
+	ok[statusBody](t, h.choose(t, "fig.png", "mine"))
+	ok[statusBody](t, h.choose(t, "cut.png", "mine"))
+	ok[statusBody](t, h.choose(t, "latin1.tex", "theirs"))
+	refused("gone.bib")
+	if st := ok[statusBody](t, h.choose(t, "gone.bib", "theirs")); len(*st.Conflicts) != 0 {
+		t.Fatalf("conflicts after every choice: %v", *st.Conflicts)
+	}
+	if st := h.commit(t, "Combine"); st.Merging || len(st.Files) != 0 {
+		t.Fatalf("after the commit: %+v", st)
+	}
+}
+
+// Scenario: Edits to a figure that Git would blend. Git merges two edits to different lines
+// of an SVG or a text-like PDF into a figure nobody made; the merge stops
+// instead, after Get latest and Merge…, and the preview says so. The user's own
+// global attributes still hold.
+func TestFiguresAreNeverBlended(t *testing.T) {
+	h := newOpened(t)
+	attributes := filepath.Join(t.TempDir(), "attributes")
+	os.WriteFile(attributes, []byte("list.txt merge=union"), 0o644) // no line break at the end
+	gitIn(t, "", "config", "--global", "core.attributesFile", attributes)
+	figure := func(a, b string) string { return "%PDF-1.4\n" + a + "\n%\n%\n%\n" + b + "\n%%EOF\n" }
+	base := map[string]string{"fig.pdf": figure("a", "b"), "fig.SVG": figure("a", "b"), "list.txt": "one\n"}
+	ours := map[string]string{"fig.pdf": figure("OURS", "b"), "fig.SVG": figure("OURS", "b"), "list.txt": "one\nours\n"}
+	theirs := map[string]string{"fig.pdf": figure("a", "THEIRS"), "fig.SVG": figure("a", "THEIRS"), "list.txt": "one\ntheirs\n"}
+	want := []string{"fig.SVG", "fig.pdf"}
+
+	st := h.divergeAll(t, base, ours, theirs)
+	if !st.Merging || !slices.Equal(*st.Conflicts, want) {
+		t.Fatalf("after Get latest: %+v, conflicts %v", st, *st.Conflicts)
+	}
+	if h.onDisk("fig.pdf") != ours["fig.pdf"] || h.onDisk("list.txt") != "one\nours\ntheirs\n" {
+		t.Fatalf("fig.pdf = %q, list.txt = %q", h.onDisk("fig.pdf"), h.onDisk("list.txt"))
+	}
+	h.undo(t)
+
+	gitIn(t, h.clone, "branch", "notes", "origin/main")
+	p := h.mergePreview(t, "notes", "into")
+	var choices []string
+	for _, f := range p.Files {
+		if f.Choice {
+			choices = append(choices, f.Path)
+		}
+	}
+	if !slices.Equal(choices, want) {
+		t.Fatalf("the preview names %v, want %v", choices, want)
+	}
+	if st := ok[statusBody](t, h.mergeBranch(t, testRepo, p, "notes", "into", "Merge notes into main")); !st.Merging || !slices.Equal(*st.Conflicts, want) {
+		t.Fatalf("after Merge…: %+v, conflicts %v", st, *st.Conflicts)
 	}
 }

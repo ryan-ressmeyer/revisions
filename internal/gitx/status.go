@@ -32,8 +32,9 @@ type Status struct {
 	Behind       int
 	Files        []FileStatus // every change against HEAD, untracked files included, by path
 	Merging      bool
-	// Conflicts are the paths Git left unmerged that still hold conflict
-	// markers. A merge can be committed once this is empty.
+	// Conflicts are the paths Git left unmerged that still need a choice: text
+	// that holds conflict markers, and whole files with no side chosen. A merge
+	// can be committed once this is empty.
 	Conflicts []string
 }
 
@@ -49,6 +50,17 @@ func GetStatus(ctx context.Context, dir string) (Status, error) {
 		return st, err
 	}
 	records := strings.Split(out, "\x00")
+	whole := map[string]bool{} // the whole files, and whether a side is chosen
+	if strings.Contains(out, "\x00u ") {
+		files, err := wholeFiles(ctx, dir)
+		if err != nil {
+			return st, err
+		}
+		note, _ := mergeNote(ctx, dir)
+		for _, u := range files {
+			whole[u.path] = note.Choices[u.path] != ""
+		}
+	}
 	for i := 0; i < len(records); i++ {
 		kind, rest, _ := strings.Cut(records[i], " ")
 		// path returns what follows n space-separated fields; a path may hold spaces itself.
@@ -87,12 +99,13 @@ func GetStatus(ctx context.Context, dir string) (Status, error) {
 		case "u": // XY sub m1 m2 m3 mW h1 h2 h3 path
 			p := path(9)
 			file := filepath.Join(dir, filepath.FromSlash(p))
+			chosen, isWhole := whole[p]
 			status := "modified"
-			if _, err := os.Lstat(file); err != nil {
-				status = "deleted"
-			} else if hasConflictMarkers(file) {
+			if isWhole && !chosen || !isWhole && hasConflictMarkers(file) {
 				status = "conflicted"
 				st.Conflicts = append(st.Conflicts, p)
+			} else if _, err := os.Lstat(file); err != nil {
+				status = "deleted"
 			}
 			st.Files = append(st.Files, FileStatus{p, status})
 		case "?":
@@ -111,13 +124,8 @@ func GetStatus(ctx context.Context, dir string) (Status, error) {
 }
 
 // hasConflictMarkers reports whether the regular file at path has a line
-// that starts with Git's "<<<<<<<" or ">>>>>>>" marker.
-//
-// ponytail: an unmerged path with no markers counts as resolved to whatever is
-// in the working tree. That is right for text the user edited and for a file
-// one side deleted; a conflicted binary file is silently kept as "ours". Add
-// an explicit per-file "resolved" action if manuscripts start conflicting on
-// figures.
+// that starts with Git's "<<<<<<<" or ">>>>>>>" marker. An unmerged text file
+// with none counts as resolved to what the working tree holds.
 func hasConflictMarkers(path string) bool {
 	if info, err := os.Lstat(path); err != nil || !info.Mode().IsRegular() {
 		return false

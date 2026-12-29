@@ -1,6 +1,7 @@
 // The Combine changes window: one card for each passage that both sides
 // changed after Get latest, to read how the word merge combined them and to
-// choose where their edits overlap. See "Combining changes" in
+// choose where their edits overlap, and one for each file that cannot be
+// merged by words. See "Combining changes" in
 // specs/git-workflow.md.
 import {
 	type ReactNode,
@@ -12,7 +13,14 @@ import {
 	useState,
 } from "react";
 import type { RepoId } from "../api/client";
-import { gitMerge, type MergeInfo } from "../api/git";
+import {
+	type GitStatus,
+	gitMerge,
+	gitMergeChoose,
+	type MergeInfo,
+	type SideName,
+	type WholeFile,
+} from "../api/git";
 import { putFile } from "../api/repo";
 import {
 	asEdited,
@@ -33,6 +41,7 @@ import { AUTOSAVE_DELAY_MS, type LoadedFile } from "../core/sync/sync";
 import { failure, isCode } from "./errors";
 import { loadFile } from "./files";
 import { LockedText, Modal, type Problem, ProblemBox, Spinner } from "./Git";
+import { type Sides, short, WholeCard } from "./WholeFiles";
 
 /** One file of the merge as it is on disk now. */
 interface FileView {
@@ -48,18 +57,29 @@ export interface Combine {
 	merge: MergeInfo | null;
 	/** Null until every file has been read. */
 	view: FileView[] | null;
-	/** Passages that still need a choice; null until known. */
-	left: number | null;
+	/** The files of which one version is chosen. */
+	whole: WholeFile[];
+	/** What still needs a choice; null until known. */
+	left: Left | null;
 	problem: string;
 	/** Reads the files again. */
 	reload: () => Promise<void>;
 	/** Puts `text` in place of passage `index` of `path` and saves it: at
 	 * once, or while `typing`, once typing stops. */
 	write: (path: string, index: number, text: string, typing?: boolean) => void;
+	/** Chooses a side's version of a whole file. */
+	choose: (path: string, side: SideName) => void;
 	/** Saves what is waiting to be saved, and waits until it is. */
 	settle: () => Promise<void>;
-	/** True while every passage holds what Get latest wrote, as last read. */
+	/** True while every passage holds what Get latest wrote, as last read, and
+	 * no file has a version chosen. */
 	unchanged: () => boolean;
+}
+
+/** How many passages and whole files still need a choice. */
+export interface Left {
+	passages: number;
+	files: number;
 }
 
 const key = (path: string, index: number) => `${index} ${path}`;
@@ -70,20 +90,28 @@ const writesTo = (written: Map<string, string>, file: MergedFile) =>
 /**
  * The merge in progress. `merge` changes when a merge starts or ends, and is
  * "" while none is in progress; `hashes` are the polled hashes of the files
- * on disk, so a change made elsewhere is read again. Every write goes through
- * the file save route with the hash it read, as the editor's saves do.
+ * on disk, and `tree` changes with the figures there, so a change made
+ * elsewhere is read again. Every write goes through the file save route with
+ * the hash it read, as the editor's saves do. `onStatus` gets the status after
+ * a version is chosen.
  */
 export function useCombine(
 	id: RepoId,
 	merge: string,
 	hashes: Record<string, string> | undefined,
+	tree: string | undefined,
+	onStatus: (status: GitStatus) => void,
 ): Combine {
 	const [info, setInfo] = useState<MergeInfo | null>(null);
 	const [texts, setTexts] = useState<Record<string, LoadedFile>>({});
+	const [whole, setWholeFiles] = useState<WholeFile[]>([]);
 	const [problem, setProblem] = useState("");
 	const textsRef = useRef(texts);
+	const wholeRef = useRef(whole);
 	// The text the window last wrote in each passage, which locate looks for.
 	const written = useRef(new Map<string, string>());
+	// Choices on their way to the server, which a slower read must not undo.
+	const choosing = useRef(new Map<string, SideName>());
 	const queue = useRef(Promise.resolve());
 	const pending = useRef(new Map<string, () => Promise<void>>());
 	const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -91,6 +119,10 @@ export function useCombine(
 	const setText = useCallback((path: string, file: LoadedFile) => {
 		textsRef.current = { ...textsRef.current, [path]: file };
 		setTexts(textsRef.current);
+	}, []);
+	const setWhole = useCallback((files: WholeFile[]) => {
+		wholeRef.current = files;
+		setWholeFiles(files);
 	}, []);
 	/** Runs `task` after every earlier read and write. */
 	const enqueue = useCallback((task: () => Promise<void>) => {
@@ -103,20 +135,74 @@ export function useCombine(
 		clearTimeout(timer.current);
 		pending.current.clear();
 		written.current.clear();
+		choosing.current.clear();
 		textsRef.current = {};
 		setTexts({});
 		setInfo(null);
+		setWhole([]);
 		setProblem("");
 		if (!merge) return;
 		let live = true;
 		gitMerge(id).then(
-			(m) => live && setInfo({ ...m, files: m.files.map(asEdited) }),
+			(m) => {
+				if (!live) return;
+				setInfo({ ...m, files: m.files.map(asEdited) });
+				setWhole(m.whole);
+			},
 			(error) => live && setProblem(failure(error).text),
 		);
 		return () => {
 			live = false;
 		};
-	}, [id, merge]);
+	}, [id, merge, setWhole]);
+
+	const readWhole = useCallback(async () => {
+		if (wholeRef.current.length === 0) return;
+		try {
+			const { whole } = await gitMerge(id);
+			setWhole(
+				whole.map((f) => ({
+					...f,
+					chosen: choosing.current.get(f.path) ?? f.chosen,
+				})),
+			);
+		} catch (error) {
+			// The merge may have ended meanwhile, which the status will tell.
+			if (!isCode(error, "not_merging")) setProblem(failure(error).text);
+		}
+	}, [id, setWhole]);
+	// A whole file may be written during the merge, by a script that draws the
+	// figure again. The poll shows that for figures and text; looking again on
+	// return to the page shows it for the rest.
+	const wholeKey = `${tree} ${whole.map((f) => hashes?.[f.path]).join()}`;
+	// biome-ignore lint/correctness/useExhaustiveDependencies: read again when the files on disk change
+	useEffect(() => {
+		const read = () => enqueue(readWhole);
+		read();
+		window.addEventListener("focus", read);
+		return () => window.removeEventListener("focus", read);
+	}, [enqueue, readWhole, wholeKey]);
+	const choose = useCallback(
+		(path: string, side: SideName) => {
+			choosing.current.set(path, side);
+			setWhole(
+				wholeRef.current.map((f) =>
+					f.path === path ? { ...f, chosen: side } : f,
+				),
+			);
+			enqueue(async () => {
+				try {
+					onStatus(await gitMergeChoose(id, path, side));
+					setProblem("");
+				} catch (error) {
+					setProblem(failure(error).text);
+				}
+				if (choosing.current.get(path) === side) choosing.current.delete(path);
+				await readWhole();
+			});
+		},
+		[id, enqueue, setWhole, readWhole, onStatus],
+	);
 
 	const reload = useCallback(
 		() =>
@@ -206,9 +292,17 @@ export function useCombine(
 			};
 		});
 	}, [info, texts]);
-	const left = view ? view.reduce((n, v) => n + v.left, 0) : null;
+	const left = useMemo(
+		() =>
+			view && {
+				passages: view.reduce((n, v) => n + v.left, 0),
+				files: whole.filter((f) => !f.chosen).length,
+			},
+		[view, whole],
+	);
 	const asLeft = useCallback(
 		() =>
+			wholeRef.current.every((f) => !f.chosen) &&
 			(info?.files ?? []).every((file) => {
 				const read = textsRef.current[file.path];
 				return (
@@ -220,21 +314,28 @@ export function useCombine(
 	return {
 		merge: info,
 		view,
+		whole,
 		left,
 		problem,
 		reload,
 		write,
+		choose,
 		settle,
 		unchanged: asLeft,
 	};
 }
 
-/** "1 passage needs a choice", "No passage needs a choice", … */
-export function passagesWord(left: number): string {
-	if (left === 0) return "No passage needs a choice";
-	return left === 1
-		? "1 passage needs a choice"
-		: `${left} passages need a choice`;
+/** True while anything needs a choice. */
+export const anyLeft = (left: Left) => left.passages + left.files > 0;
+
+/** "1 passage and 2 files need a choice", "Nothing needs a choice", … */
+export function leftWord(left: Left): string {
+	if (!anyLeft(left)) return "Nothing needs a choice";
+	const { passages, files } = left;
+	const parts = [];
+	if (passages) parts.push(`${passages} passage${passages === 1 ? "" : "s"}`);
+	if (files) parts.push(`${files} file${files === 1 ? "" : "s"}`);
+	return `${parts.join(" and ")} ${passages + files === 1 ? "needs" : "need"} a choice`;
 }
 
 /** `text` with each range wrapped in a `<mark>` of its class. */
@@ -261,6 +362,7 @@ function marked(
 }
 
 export function CombineWindow({
+	id,
 	combine,
 	local,
 	busy,
@@ -272,6 +374,7 @@ export function CombineWindow({
 	onAbort,
 	onUseGitHub,
 }: {
+	id: RepoId;
 	combine: Combine;
 	/** A local-only project, which has no Get latest. */
 	local: boolean;
@@ -288,7 +391,7 @@ export function CombineWindow({
 	onAbort: () => void;
 	onUseGitHub: () => void;
 }) {
-	const { merge, view, left } = combine;
+	const { merge, view, whole, left } = combine;
 	const [asking, setAsking] = useState(false);
 	const authors = merge?.authors.length
 		? new Intl.ListFormat("en", { type: "conjunction" }).format(merge.authors)
@@ -297,6 +400,11 @@ export function CombineWindow({
 	const sides: Sides = branches
 		? { mine: branches.into, theirs: branches.from, branches: true }
 		: { mine: "Mine", theirs: "GitHub's", branches: false };
+	const ready = left !== null && !anyLeft(left);
+	const below = [view?.length && "passages", whole.length && "files"]
+		.filter(Boolean)
+		.join(" and ");
+	const meet = below ? `meet in the ${below} below` : "are being combined";
 	/** Closing undoes the merge, after asking when a choice would be lost. */
 	const close = async () => {
 		await combine.settle();
@@ -318,13 +426,13 @@ export function CombineWindow({
 				</button>
 				<p className="combine-head">
 					{branches
-						? `The changes on ${branches.into} and those from ${branches.from} meet in the passages below.`
-						: `Your changes and those of ${authors}, from GitHub, meet in the passages below.`}{" "}
+						? `The changes on ${branches.into} and those from ${branches.from} ${meet}.`
+						: `Your changes and those of ${authors}, from GitHub, ${meet}.`}{" "}
 					{left !== null && (
 						<b>
-							{left === 0
+							{ready
 								? "Everything is resolved. Commit to finish combining."
-								: `${passagesWord(left)}.`}
+								: `${leftWord(left)}.`}
 						</b>
 					)}
 				</p>
@@ -333,13 +441,13 @@ export function CombineWindow({
 					<button
 						type="button"
 						// Highlighted once it is the next step.
-						className={left === 0 ? "primary" : undefined}
+						className={ready ? "primary" : undefined}
 						onClick={onCommit}
-						disabled={busy || left !== 0}
+						disabled={busy || !ready}
 						title={
-							left
-								? "Choose in every passage that needs a choice first"
-								: "Finish the merge (git commit)"
+							ready
+								? "Finish the merge (git commit)"
+								: "Choose in every card that needs a choice first"
 						}
 					>
 						{busy && <Spinner />}Commit
@@ -366,9 +474,9 @@ export function CombineWindow({
 						<p className="muted">
 							<Spinner /> Reading the merge…
 						</p>
-					) : view.length === 0 ? (
+					) : view.length + whole.length === 0 ? (
 						<p className="muted">
-							No text file has passages to combine. Commit to finish the merge.
+							No file has anything to choose. Commit to finish the merge.
 						</p>
 					) : (
 						view.map((v) => (
@@ -393,6 +501,18 @@ export function CombineWindow({
 							</div>
 						))
 					)}
+					{view !== null &&
+						whole.map((f) => (
+							<div key={f.path} className="combine-file">
+								<h3>{f.path}</h3>
+								<WholeCard
+									id={id}
+									file={f}
+									sides={sides}
+									onChoose={(side) => combine.choose(f.path, side)}
+								/>
+							</div>
+						))}
 				</div>
 			</Modal>
 			{asking && (
@@ -413,14 +533,6 @@ export function CombineWindow({
 			)}
 		</>
 	);
-}
-
-/** What the cards call the two sides: Mine and GitHub's after Get latest,
- * and the current branch and the other one after Merge…. */
-interface Sides {
-	mine: string;
-	theirs: string;
-	branches: boolean;
 }
 
 function Card({
@@ -554,7 +666,7 @@ function Versions({
 					key={label}
 					className="version"
 					// A long branch name is shortened, and given here in full.
-					title={label.length > SHORT ? label : undefined}
+					title={short(label) === label ? undefined : label}
 				>
 					<input
 						type="radio"
@@ -562,15 +674,12 @@ function Versions({
 						checked={i === selected}
 						onChange={() => onChoose(text)}
 					/>
-					{label.length > SHORT ? `${label.slice(0, SHORT - 1)}…` : label}
+					{short(label)}
 				</label>
 			))}
 		</fieldset>
 	);
 }
-
-/** The longest option name shown whole. */
-const SHORT = 24;
 
 /** A passage whose edits all combined. */
 function Combined({

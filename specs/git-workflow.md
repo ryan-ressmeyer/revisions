@@ -2,7 +2,7 @@
 
 ## Summary
 
-This spec defines how a collaborator reads history, revises, keeps unfinished work, receives co-authors' changes, shares revisions, and tidies up. Revisions uses ordinary Git behind a small set of controls. A commit is the only way to keep unfinished work. One prompt commits or discards uncommitted changes and then completes the move they blocked. Finished branches are found through GitHub's pull-request references and removed with one click. Where a co-author's changes and the collaborator's meet in one passage, Revisions combines them word by word and shows each such passage in a Combine changes window for review or a choice. Merge… merges one branch into another on this computer after a preview, and a conflict continues in the same window. A repository that is not on GitHub links as a local-only project, which Revisions never sends or receives. `specs/overview.md` keeps the product overview and GitHub sign-in.
+This spec defines how a collaborator reads history, revises, keeps unfinished work, receives co-authors' changes, shares revisions, and tidies up. Revisions uses ordinary Git behind a small set of controls. A commit is the only way to keep unfinished work. One prompt commits or discards uncommitted changes and then completes the move they blocked. Finished branches are found through GitHub's pull-request references and removed with one click. Where a co-author's changes and the collaborator's meet in one passage, Revisions combines them word by word and shows each such passage in a Combine changes window for review or a choice. A figure or other file that cannot be combined shows there with both versions, and the merge waits until one is chosen. Merge… merges one branch into another on this computer after a preview, and a conflict continues in the same window. A repository that is not on GitHub links as a local-only project, which Revisions never sends or receives. `specs/overview.md` keeps the product overview and GitHub sign-in.
 
 ## Motivation
 
@@ -31,7 +31,7 @@ Setting commits aside on a new branch, the way out of a conflict that this spec 
 
 **Receiving changes.** Revisions checks GitHub when a project opens, when Changes & history opens, when the page regains focus, and every 5 minutes. The panel and the top bar show how many commits are waiting and whether GitHub could be reached. Get latest combines them with the collaborator's work [1, Q12, Q13].
 
-**Combining changes.** Where the collaborator and a co-author both changed one passage, Revisions combines the two word by word when their edits touch different words, and waits for the collaborator to read the result before it finishes. Where both changed the same words, the Combine changes window shows Git's conflict block with plain instructions. Each card offers its versions as one choice, such as Mine, GitHub's, or Both, and the collaborator can also edit the block there; switching between versions never loses what they typed. Commit sits at the top of the window, under the merge's description, which Edit opens for changes, and the window says when nothing is left to choose. Beside Commit, Save mine on a new branch, use GitHub's… keeps the collaborator's commits on a new branch on this computer and returns the shared branch to GitHub's version, so they can start again from it. Closing the window goes back to how things were before Get latest [12; 14; 15].
+**Combining changes.** Where the collaborator and a co-author both changed one passage, Revisions combines the two word by word when their edits touch different words, and waits for the collaborator to read the result before it finishes. Where both changed the same words, the Combine changes window shows Git's conflict block with plain instructions. Each card offers its versions as one choice, such as Mine, GitHub's, or Both, and the collaborator can also edit the block there; switching between versions never loses what they typed. A file that cannot be combined, such as a figure both changed or one that a side deleted, gets a card of its own with the two versions side by side and nothing chosen, and the merge cannot be committed until the collaborator picks one [19]. Commit sits at the top of the window, under the merge's description, which Edit opens for changes, and the window says when nothing is left to choose. Beside Commit, Save mine on a new branch, use GitHub's… keeps the collaborator's commits on a new branch on this computer and returns the shared branch to GitHub's version, so they can start again from it. Closing the window goes back to how things were before Get latest [12; 14; 15].
 
 **Merging branches.** Merge… brings one branch's work into another on this computer, for example commits set aside on a new branch back into the shared branch. The collaborator chooses the direction, into the current branch or from it into another, and picks the other branch by its row on the history graph, condensed to the commits that could move. Merging into the current branch, an earlier commit can be picked instead, to merge the other branch only up to it. Before anything changes, a preview says what the merge will do: nothing, only move the target forward, or change listed files, with how many passages will combine and how many will need a choice. Merging into another branch switches to it and stays there. A conflict continues in the Combine changes window, with the two sides named by their branches and the description editable there. Nothing is sent until the collaborator chooses Send [15; 17].
 
@@ -108,11 +108,21 @@ When Get latest or Merge… stops on a conflict, Revisions merges each conflicte
 - A passage whose edits all combine holds the combined text, without markers.
 - A passage with overlapping edits holds Git's conflict block: `<<<<<<< Yours`, the collaborator's version, `=======`, GitHub's version, and `>>>>>>> GitHub's`, each marker on a line of its own. Both versions already include every edit from the other side that does not overlap, so they differ only where both changed the same words, and choosing one loses nothing else. After Merge…, the two markers name the branches instead: `<<<<<<< <current branch>` and `>>>>>>> <other branch>` [15, Q4].
 
-A file that is not UTF-8 text keeps the collaborator's version, and a file deleted on one side keeps Git's handling, as `specs/architecture.md` describes. The merge stops before its commit even when every passage combines, so the collaborator reads the result first [12, Q1].
+The merge stops before its commit even when every passage combines, so the collaborator reads the result first [12, Q1].
 
-**The Combine changes window.** It opens when Get latest or Merge… stops on a conflict, and from the merge banner while the merge is unfinished. It is the size of the Commit… window. Its heading names the authors of the incoming commits, or after Merge… the branch they come from, and counts the passages that still need a choice. Once none does, it reads "Everything is resolved. Commit to finish combining." Under the heading is the description the merge commit will have, shown as text with Edit beside it. Edit turns the text into a field and becomes Save, which keeps the change and locks the text again. The description starts as "Combine local changes with GitHub latest" after Get latest, and as "Merge `<source>` into `<target>`" after Merge…, as Merging branches names the two; it is the commit form's description, so a change in either place shows in both. Under the description, one row holds Commit and, after Get latest, Save mine on a new branch, use GitHub's…, so every way to finish is in view before the cards. Commit is disabled while any passage needs a choice and highlighted once none does. Below the row is one card per passage, grouped by file, in file order [12, Q2; 14; 15, Q5; 17].
+**Whole files.** Three kinds of conflicted file are not merged by words, and one side's version is chosen instead [19]:
 
-Each card offers its versions as one set of options, with the option for the text the file holds selected. Choosing an option puts that version in the passage at once [14]:
+- a figure that both sides changed: PNG, JPEG, GIF, SVG, PDF, EPS, or PS, by the file's ending. The merge always stops on one, even where Git could merge the two line by line, as it can an SVG, because the blend would be a figure nobody made. TikZ and PGF files are text and are merged by words [19, Q8];
+- a file that both sides changed and that is not UTF-8 text;
+- a file of any kind that one side deleted and the other changed.
+
+A repository whose `.gitattributes` says how to merge a figure's type keeps that rule. Until a choice, the copy holds the collaborator's version, or the changed version of a file that one side deleted [19, Q4].
+
+A script may write a whole file again during the merge, so that the copy holds neither side's version. Revisions never writes to such a file. The choice still stands and the merge commit gets the version chosen, and the file on disk is left as an uncommitted change after the merge is committed or undone [19, Q7].
+
+**The Combine changes window.** It opens when Get latest or Merge… stops on a conflict, and from the merge banner while the merge is unfinished. It is the size of the Commit… window. Its heading names the authors of the incoming commits, or after Merge… the branch they come from, and counts the passages and the files that still need a choice, as in "1 passage and 2 files need a choice". Once none does, it reads "Everything is resolved. Commit to finish combining." Under the heading is the description the merge commit will have, shown as text with Edit beside it. Edit turns the text into a field and becomes Save, which keeps the change and locks the text again. The description starts as "Combine local changes with GitHub latest" after Get latest, and as "Merge `<source>` into `<target>`" after Merge…, as Merging branches names the two; it is the commit form's description, so a change in either place shows in both. Under the description, one row holds Commit and, after Get latest, Save mine on a new branch, use GitHub's…, so every way to finish is in view before the cards. Commit is disabled while any passage or file needs a choice and highlighted once none does. Below the row is one card per passage, grouped by file, in file order, and then one card per whole file [12, Q2; 14; 15, Q5; 17; 19].
+
+Each passage's card offers its versions as one set of options, with the option for the text the file holds selected. Choosing an option puts that version in the passage at once [14]:
 
 - **Auto-merged.** The combined text, with the words each side changed marked. The options are Auto-merged, which is selected at first, Mine, and GitHub's.
 - **Needs a choice.** The conflict block in an editable box, with the words that differ marked, and instructions in plain words: the text between `<<<<<<< Yours` and `=======` is the collaborator's, the text between `=======` and `>>>>>>> GitHub's` is GitHub's, and the passage is resolved once the box holds the text wanted and none of the three marker lines. The options are Unresolved, which is the conflict block and is selected at first, Mine, GitHub's, and Both, which is the collaborator's version followed by GitHub's. The box stays editable whichever option is selected [12, Q5].
@@ -121,11 +131,20 @@ After Merge…, Mine and GitHub's are named by the current branch and the other 
 
 Editing the box adds a last option, Your edit, and selects it. Your edit holds the last text typed in the box, so the collaborator can try another version and come back to their own. On either kind of card, when the file holds text that matches none of the versions, for example after a change in the editor, Your edit holds that text and is selected [14].
 
-Every card also offers Edit in the editor, which closes the window, leaves the merge unfinished, and puts the cursor on the passage in Source. It is a way out, not the path: the merge banner keeps counting the passages that need a choice and reopens the window [12, Q5]. Closing the window any other way undoes the merge, as Undo this merge in the merge banner does, and the window's ✕ is titled "Close and undo this merge". The window has no separate Undo this merge, so the merge is handled from the window alone. After a merge into another branch, undoing leaves the collaborator on that branch. When any passage holds text other than what the merge wrote, the window first asks "Close and undo this merge? Your choices will be lost.", and Cancel keeps it open [14; 15, Q2, Q5].
+A whole file's card shows the two versions side by side at the same size, or stacked in a narrow window, each headed Mine or GitHub's, or by its branch after Merge…, with who last changed it on that side and when. Nothing is selected at first, and the card reads "Needs a choice" [19, Q1, Q3]:
 
-A choice or an edit in a card is saved to the file as typing in the editor is, with the same protection against stale writes, so the window, the editor, and Commit… show the same text. When the file has been changed in the editor so that the window can no longer find a passage, the card says the file was edited by hand, counts the conflict blocks left in it, and offers Edit in the editor. Commit in the window finishes the merge with the description shown at its top [14; 15, Q5].
+- **A figure** shows as a picture, a PDF by its first page. A click enlarges it as in the inline view.
+- **Text** shows in a scrolling box. When both sides changed a file that is not UTF-8, the card warns that choosing one version drops every change the other side made to that file, and that saving the file as UTF-8 lets Revisions combine it next time [19, Q2, Q5].
+- **Any other file,** EPS and PS included, shows its type and size and says that Revisions can't show it.
+- **A side that deleted the file** shows "Deleted". The card says who deleted the file and who changed it, and the options are Keep the file and Delete the file [19, Q4].
 
-**Save mine on a new branch.** Offered as Save mine on a new branch, use GitHub's… only while a merge from Get latest is unfinished, in the merge banner and at the top of the window [14]. Its dialog, titled Save mine on a new branch, says that the collaborator's commits that GitHub lacks move to a new branch on this computer, that choices made in this merge are dropped, and that nothing is sent. It asks for the branch name, suggesting `my-changes-<YYYY-MM-DD>` with `-2`, `-3`, and so on appended when that name exists here or on GitHub. On confirmation Revisions undoes the merge, creates the branch at the current commit, and moves the current branch to its GitHub branch, staying on it. It loses no file or change that is not part of the merge, and changes nothing on GitHub. When a step fails, it says which steps were done and does not retry [12, Q3].
+Every version has Download, which saves that side's bytes under the file's name with the side added, so a collaborator who wants both can add the second by hand [19, Q6]. Choosing puts that side's version in the copy at once, byte for byte, or removes the file. The other option stays available until the commit, but a choice cannot be taken back to none; undoing the merge does that. Choices are kept with the merge, so they survive a reload of the page. When the file changed on disk during the merge, the card says so, that this version isn't part of the choice, and that it will still be there as an uncommitted change afterwards [19, Q7].
+
+Every passage's card also offers Edit in the editor, which closes the window, leaves the merge unfinished, and puts the cursor on the passage in Source. It is a way out, not the path: the merge banner keeps counting what needs a choice and reopens the window [12, Q5]. Closing the window any other way undoes the merge, as Undo this merge in the merge banner does, and the window's ✕ is titled "Close and undo this merge". The window has no separate Undo this merge, so the merge is handled from the window alone. After a merge into another branch, undoing leaves the collaborator on that branch. When any passage holds text other than what the merge wrote, or a version of any file is chosen, the window first asks "Close and undo this merge? Your choices will be lost.", and Cancel keeps it open [14; 15, Q2, Q5].
+
+A choice or an edit in a card is saved to the file as typing in the editor is, with the same protection against stale writes, so the window, the editor, and Commit… show the same text. When the file has been changed in the editor so that the window can no longer find a passage, the card says the file was edited by hand, counts the conflict blocks left in it, and offers Edit in the editor. Commit in the window finishes the merge with the description shown at its top [14; 15, Q5]. The commit form in Changes & history finishes it too, so the server refuses either while a conflict block or an unchosen file is left, names the files, and points to Combine changes [19, Q1].
+
+**Save mine on a new branch.** Offered as Save mine on a new branch, use GitHub's… only while a merge from Get latest is unfinished, in the merge banner and at the top of the window [14]. Its dialog, titled Save mine on a new branch, says that the collaborator's commits that GitHub lacks move to a new branch on this computer, that choices made in this merge are dropped, and that nothing is sent. It asks for the branch name, suggesting `my-changes-<YYYY-MM-DD>` with `-2`, `-3`, and so on appended when that name exists here or on GitHub. On confirmation Revisions undoes the merge, creates the branch at the current commit, and moves the current branch to its GitHub branch, staying on it. It loses no file or change that is not part of the merge, and changes nothing on GitHub: when a file changed during the merge would be lost, a whole file included, Revisions names it and does nothing [19, Q7]. When a step fails, it says which steps were done and does not retry [12, Q3].
 
 ### Merging branches
 
@@ -158,7 +177,7 @@ If either branch moved after the preview, Revisions merges nothing, says so, and
 
 ### Saves around Git operations
 
-A save waits while a Git operation that changes the working copy or HEAD runs: commit, merge and merge abort, checkout and branch creation, discard, the local steps of the one-sweep pull request, and the checkout done by opening a link. Each such operation checks for uncommitted changes while saves wait. A save never waits on the network: fetching, pushing, and calls to GitHub do not hold saves back.
+A save waits while a Git operation that changes the working copy or HEAD runs: commit, merge and merge abort, choosing a version of a whole file, checkout and branch creation, discard, the local steps of the one-sweep pull request, and the checkout done by opening a link. Each such operation checks for uncommitted changes while saves wait. A save never waits on the network: fetching, pushing, and calls to GitHub do not hold saves back.
 
 With that ordering, a save arriving during a discard either lands before the discard checks its preview, so nothing is discarded, or lands afterwards and is rejected as stale with its text shown. A save arriving during View this version either lands first, so the move prompt appears, or is refused on the snapshot with its text kept.
 
@@ -415,7 +434,7 @@ A commit selected in the history that is the latest commit of a branch other tha
 
 ### Requirement: Get latest
 
-Get latest SHALL fetch and then merge the current branch's GitHub branch. It is a move, so uncommitted changes SHALL bring up the move prompt, and the server SHALL refuse to merge while any uncommitted change exists. When Git reports a conflict, Revisions SHALL merge each conflicted text file again word by word, as Combining changes describes, SHALL stop before the merge commit even when every passage combines, and SHALL open the Combine changes window. Undo this merge SHALL restore the copy as it was before Get latest [1, Q7; 12, Q1].
+Get latest SHALL fetch and then merge the current branch's GitHub branch. It is a move, so uncommitted changes SHALL bring up the move prompt, and the server SHALL refuse to merge while any uncommitted change exists. When Git reports a conflict, Revisions SHALL merge each conflicted text file again word by word, as Combining changes describes, SHALL stop before the merge commit even when every passage combines, and SHALL open the Combine changes window. It SHALL stop on every figure that both sides changed, even where Git would merge the two. Undo this merge SHALL restore the copy as it was before Get latest, except that a whole file changed on disk during the merge SHALL stay as an uncommitted change [1, Q7; 12, Q1; 19, Q7, Q8].
 
 #### Scenario: Get latest with uncommitted changes
 
@@ -432,6 +451,11 @@ Get latest SHALL fetch and then merge the current branch's GitHub branch. It is 
 - WHEN the user and a co-author change different words of one paragraph kept on one line, and the user chooses Get latest
 - THEN the file holds both edits without markers, the merge waits for a commit, and Combine changes shows the paragraph as combined
 
+#### Scenario: Edits to a figure that Git would blend
+
+- WHEN the user and a co-author change different lines of one SVG and the user chooses Get latest
+- THEN the merge stops, the copy holds the user's version unmixed, and the figure needs a choice
+
 #### Scenario: Branch removed on GitHub
 
 - WHEN the collaborator's branch was deleted on GitHub, for example after its pull request was closed, and they choose Get latest
@@ -439,7 +463,7 @@ Get latest SHALL fetch and then merge the current branch's GitHub branch. It is 
 
 ### Requirement: Combine changes
 
-During an unfinished merge from Get latest or Merge…, Revisions SHALL offer the Combine changes window, and SHALL open it when either stops on a conflict. It SHALL show one card per passage both sides changed, name the authors of the incoming commits or, after Merge…, the branch they come from, and count the passages that need a choice. Above the cards it SHALL show the merge's description with Edit, which SHALL become Save, and SHALL offer Commit and, after Get latest only, Save mine on a new branch, use GitHub's…. After Merge…, the conflict markers and the options Mine and GitHub's SHALL use the two branch names instead. Each card SHALL offer its versions as one set of options, with the option for the text the file holds selected: Auto-merged, Mine, and GitHub's on an auto-merged card, and Unresolved, Mine, GitHub's, and Both on a card that needs a choice, with Auto-merged or Unresolved selected at first. A card that needs a choice SHALL show Git's conflict block in an editable box with plain instructions, and SHALL count as resolved once its box holds no marker line. Once the box is edited, the card SHALL offer Your edit, which SHALL bring back the last text typed. Every card SHALL offer Edit in the editor, which SHALL leave the merge unfinished. Each choice and edit SHALL be saved to the file with the editor's protection against stale writes. Commit SHALL finish the merge, SHALL be disabled while a passage needs a choice, and once none does SHALL be highlighted under a line saying that everything is resolved. Closing the window in any other way SHALL undo the merge, SHALL ask first when any passage holds text other than what the merge wrote, and SHALL be the window's only way to undo it [12, Q2, Q5; 14; 15, Q4, Q5].
+During an unfinished merge from Get latest or Merge…, Revisions SHALL offer the Combine changes window, and SHALL open it when either stops on a conflict. It SHALL show one card per passage both sides changed and one per whole file, name the authors of the incoming commits or, after Merge…, the branch they come from, and count the passages and files that need a choice. Above the cards it SHALL show the merge's description with Edit, which SHALL become Save, and SHALL offer Commit and, after Get latest only, Save mine on a new branch, use GitHub's…. After Merge…, the conflict markers and the options Mine and GitHub's SHALL use the two branch names instead. Each passage's card SHALL offer its versions as one set of options, with the option for the text the file holds selected: Auto-merged, Mine, and GitHub's on an auto-merged card, and Unresolved, Mine, GitHub's, and Both on a card that needs a choice, with Auto-merged or Unresolved selected at first. A card that needs a choice SHALL show Git's conflict block in an editable box with plain instructions, and SHALL count as resolved once its box holds no marker line. Once the box is edited, the card SHALL offer Your edit, which SHALL bring back the last text typed. Every passage's card SHALL offer Edit in the editor, which SHALL leave the merge unfinished. Each choice and edit SHALL be saved to the file with the editor's protection against stale writes. A whole file's card SHALL show both sides' versions, or that a side deleted the file, with who changed each and when, SHALL start with nothing chosen, and SHALL offer Download on each version. Choosing SHALL put exactly that side's bytes in the copy and in the merge commit, or remove the file, and SHALL survive a reload of the page. Revisions SHALL NOT write to a whole file that changed on disk during the merge, and the card SHALL say that the file changed. Commit SHALL finish the merge, SHALL be disabled while a passage or file needs a choice, SHALL be refused by the server until then wherever it is chosen, and once none does SHALL be highlighted under a line saying that everything is resolved. Closing the window in any other way SHALL undo the merge, SHALL ask first when any passage holds text other than what the merge wrote or any file has a version chosen, and SHALL be the window's only way to undo it [12, Q2, Q5; 14; 15, Q4, Q5; 19].
 
 #### Scenario: Choose GitHub's
 
@@ -496,6 +520,51 @@ During an unfinished merge from Get latest or Merge…, Revisions SHALL offer th
 - WHEN no passage needs a choice and the user chooses Edit at the top of Combine changes, changes the description, chooses Save, and then chooses Commit
 - THEN the merge commit has the changed description
 
+#### Scenario: Both sides changed a figure
+
+- WHEN Get latest finds that the user and a co-author both changed a figure and changed the same words elsewhere
+- THEN Combine changes counts one passage and one file that need a choice, the figure's card shows both versions with who changed each and nothing chosen, a click enlarges either, and once GitHub's is chosen the copy and the merge commit hold GitHub's figure byte for byte
+
+#### Scenario: One side deleted a file
+
+- WHEN the user deleted a file that a co-author changed and chooses Get latest
+- THEN the card says that the user deleted it and the co-author changed it, the changed version is in the copy until a choice, Keep the file keeps it, and Delete the file removes it from the copy and the merge commit
+
+#### Scenario: A text file that is not UTF-8
+
+- WHEN both sides changed a Latin-1 `.tex` file
+- THEN its card shows both texts with their accents, warns that one version drops every change the other side made to the file, and suggests UTF-8
+
+#### Scenario: A file Revisions cannot show
+
+- WHEN both sides changed an `.eps` figure
+- THEN its card gives the type and size of each version, says that Revisions can't show it, and offers the same choice
+
+#### Scenario: Download a version
+
+- WHEN the user chooses Download on the other side's version of a file
+- THEN the browser saves exactly that side's bytes, under the file's name with the side added
+
+#### Scenario: Commit without a choice
+
+- WHEN a figure has no version chosen and the user commits from the commit form in Changes & history
+- THEN the server refuses, names the file, and the message points to Combine changes; no commit is made
+
+#### Scenario: Choices after a reload
+
+- WHEN the user has chosen versions of some files and reloads the page
+- THEN Combine changes shows those choices and counts only what still needs one
+
+#### Scenario: Close after choosing a file
+
+- WHEN the user has chosen a version of a file and closes the window
+- THEN Revisions asks before undoing the merge, as after a choice in a passage
+
+#### Scenario: A file changed during the merge
+
+- WHEN a script writes a conflicted figure again during the merge, and the user chooses GitHub's and commits
+- THEN the card says that the file changed, the merge commit holds GitHub's version, and the script's version is still on disk as an uncommitted change; undoing the merge keeps it too
+
 ### Requirement: Save mine on a new branch
 
 While a merge from Get latest is unfinished, Revisions SHALL offer Save mine on a new branch, use GitHub's… in the merge banner and at the top of Combine changes. Its dialog SHALL say that the user's commits GitHub lacks are kept on a new branch on this computer, that choices made in the merge are dropped, and that nothing is sent, and SHALL ask for the branch name, suggesting `my-changes-<YYYY-MM-DD>` with `-2`, `-3`, and so on when that name exists here or on GitHub. After confirmation Revisions SHALL undo the merge, create the branch at the current commit, and move the current branch to its GitHub branch, staying on it. It SHALL NOT lose any file or change that is not part of the merge, SHALL NOT send anything, and SHALL NOT change GitHub. When a step fails, it SHALL report which steps were done and SHALL NOT retry on its own [12, Q3, Q5].
@@ -509,6 +578,11 @@ While a merge from Get latest is unfinished, Revisions SHALL offer Save mine on 
 
 - WHEN a branch named `my-changes-<today>` already exists and the user chooses Save mine on a new branch, use GitHub's…
 - THEN the dialog suggests `my-changes-<today>-2`
+
+#### Scenario: A figure changed during the merge
+
+- WHEN a script wrote a conflicted figure again during the merge and the user confirms Save mine on a new branch, use GitHub's…
+- THEN Revisions names the figure and changes nothing, so the user can keep it elsewhere or undo the merge first
 
 ### Requirement: Merge branches
 
@@ -866,6 +940,18 @@ Force-push SHALL list the remote commits it will erase and SHALL use `--force-wi
 
 **Pausing typing while a switch runs.** Would help only slow switches in one window, and none of the cases the stress test found at normal speed [1, Q14].
 
+**Keeping the collaborator's version of a figure until they choose otherwise.** A card that starts on Mine, or shows a notice only. Rejected: it is what the merge did before, and a co-author's figure was dropped by anyone who committed without looking [19, Q1].
+
+**One version at a time, with a switch between them.** Gives each picture the full width. Rejected because two versions side by side show the difference at a glance, and a click enlarges either [19, Q3].
+
+**Naming the options after the sides when one deleted the file.** Mine and GitHub's would not say which of them deletes it, so the options say what happens to the file [19, Q4].
+
+**Both, for a whole file.** Would keep the second version under another name. Rejected because Revisions would have to invent the name and the manuscript would not use the file; Download covers it [19, Q6].
+
+**A third option for a file changed during the merge.** Its version would be offered beside the two sides', from a copy Revisions stored, and an earlier form asked before writing over the file. Rejected as overhead: leaving the file alone loses nothing and needs no copy [19, Q7].
+
+**A figure as a conflict only when Git stops.** Git merges two edits to different lines of an SVG or a PDF without a word, which gives a figure nobody made or a broken file [19, Q8].
+
 **A fork path for collaborators without write access.** Deferred until needed. Sharing requires write access, which the author grants on GitHub [1, Q10].
 
 **GitHub's side only inside the panel.** Chosen first, because the top bar has little room [1, Q13]. Reversed so that waiting commits show without opening the panel; arrows keep the chip as short as the words it replaced [8, Q6].
@@ -897,7 +983,8 @@ Force-push SHALL list the remote commits it will erase and SHALL use `--force-wi
 ## Unresolved questions
 
 - Whether the folder dialog opens in front of the browser on macOS and Windows is unchecked. On Linux, with GNOME and `zenity`, it does [10].
-- A conflicted figure or other binary file keeps the collaborator's version without saying so. Combine changes could offer Mine or GitHub's for it once a manuscript conflicts on a figure [12, Q5].
+- A text file that is not UTF-8 could be merged by words in its own encoding, which would keep both sides' edits, instead of choosing one version of the whole file [19, Q2].
+- A symbolic link or submodule that both sides changed keeps the collaborator's version without saying so.
 
 ## Sources
 

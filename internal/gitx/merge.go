@@ -231,7 +231,16 @@ type PreviewFile struct {
 // objects are read and written, through a scratch index, so no file, branch,
 // or index changes. The files come in path order.
 func PreviewMerge(ctx context.Context, dir, target, source string, labels Labels) ([]PreviewFile, error) {
-	out, err := git(ctx, dir, "merge-tree", "--write-tree", "-z", target, source)
+	scratch, err := os.MkdirTemp("", "revisions-preview-")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(scratch)
+	attributes, err := stopOnFigures(ctx, dir, scratch)
+	if err != nil {
+		return nil, err
+	}
+	out, err := run(ctx, dir, Auth{}, attributes, "merge-tree", "--write-tree", "-z", target, source)
 	if e := (*Error)(nil); errors.As(err, &e) && e.Code == 1 { // it merged, with conflicts
 		out, err = e.Stdout, nil
 	}
@@ -245,11 +254,6 @@ func PreviewMerge(ctx context.Context, dir, target, source string, labels Labels
 	if end := slices.Index(records, ""); end >= 0 {
 		records = records[:end]
 	}
-	scratch, err := os.MkdirTemp("", "revisions-preview-")
-	if err != nil {
-		return nil, err
-	}
-	defer os.RemoveAll(scratch)
 	index := []string{"GIT_INDEX_FILE=" + filepath.Join(scratch, "index")}
 	if _, err := run(ctx, dir, Auth{}, index, "read-tree", tree); err != nil {
 		return nil, err
