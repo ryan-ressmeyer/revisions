@@ -235,6 +235,17 @@ test("Dirty clone: the move prompt for that clone shows, the copy as it is stays
 	await expect(
 		prompt.getByRole("list", { name: "Changed files" }).getByRole("listitem"),
 	).toHaveText([/main\.tex/]);
+	await expect(prompt.locator(".diff-add")).toContainText("% local note");
+	await expect(prompt.getByText(/^Since/)).toContainText(
+		"Since the last commit on main, “Initial manuscript”, ",
+	);
+	// On a phone, the link in the title wraps.
+	const desktop = page.viewportSize();
+	await page.setViewportSize({ width: 390, height: 844 });
+	expect(
+		await prompt.evaluate((d) => d.scrollWidth - d.clientWidth),
+	).toBeLessThanOrEqual(0);
+	if (desktop) await page.setViewportSize(desktop);
 	expect(readFileSync(main, "utf8")).toMatch(/^% local note\n/);
 	expect(clone("rev-parse", "HEAD")).toBe(head);
 	expect(clone("branch", "--show-current")).toBe("main");

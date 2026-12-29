@@ -2444,8 +2444,69 @@ export async function runMove<T>(id: RepoId, move: Move<T>): Promise<T> {
 	}
 }
 
+/** What the move prompt asks about: the uncommitted changes, and above them
+ * the commit they are measured from, left out when there is none to name. */
+function MoveChanges({ id, status }: { id: RepoId; status: GitStatus }) {
+	const { branch, files, head } = status;
+	const [since, setSince] = useState<CommitDetail | null>(null);
+	const [diff, setDiff] = useState<string | null>(null);
+	const [problem, setProblem] = useState<Problem | null>(null);
+	useEffect(() => {
+		let live = true;
+		gitDiff(id).then(
+			(d) => live && setDiff(d),
+			(e) => live && setProblem(problemOf(e)),
+		);
+		// Empty before the first commit.
+		if (head)
+			gitCommitDetail(id, head).then(
+				(c) => live && setSince(c),
+				() => {},
+			);
+		return () => {
+			live = false;
+		};
+	}, [id, head]);
+	return (
+		<>
+			{since && (
+				<p>
+					Since the {branch ? `last commit on ${branch},` : "earlier version"} “
+					{since.message.trim().split("\n")[0]}”, <When iso={since.date} />.
+				</p>
+			)}
+			<section className="move-changes" aria-label="Uncommitted changes">
+				<ul className="file-list" aria-label="Changed files">
+					{files.map((f) => (
+						<li key={f.path}>
+							<span className="file-path">{f.path}</span>
+							<span className={`file-status ${f.status}`}>
+								{statusWords[f.status]}
+							</span>
+						</li>
+					))}
+				</ul>
+				{problem ? (
+					<ProblemBox
+						problem={{
+							...problem,
+							text: `The changes could not be loaded. ${problem.text}`,
+						}}
+					/>
+				) : diff === null ? (
+					<p className="muted">
+						<Spinner /> Loading the changes…
+					</p>
+				) : (
+					<DiffView diff={diff} />
+				)}
+			</section>
+		</>
+	);
+}
+
 /**
- * The move prompt: lists the uncommitted changes that block a move and
+ * The move prompt: shows the uncommitted changes that block a move and
  * offers Commit (not on a snapshot), Discard, and Cancel. After a commit or
  * a confirmed discard it makes the move once; if that fails it says what
  * was kept or thrown away and why the move did not happen. `children` adds
@@ -2528,16 +2589,7 @@ export function MovePrompt({
 							Your copy has changes that are not committed. Commit them to keep
 							them, or discard them; Revisions then continues.
 						</p>
-						<ul className="file-list" aria-label="Changed files">
-							{status.files.map((f) => (
-								<li key={f.path}>
-									<span className="file-path">{f.path}</span>
-									<span className={`file-status ${f.status}`}>
-										{statusWords[f.status]}
-									</span>
-								</li>
-							))}
-						</ul>
+						<MoveChanges id={id} status={status} />
 						{status.branch === null ? (
 							<p className="help">
 								This copy is a snapshot of an earlier version, so these changes

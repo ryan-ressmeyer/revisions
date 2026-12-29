@@ -2284,6 +2284,12 @@ test("Back to the branch: with uncommitted changes on a snapshot, Return shows t
 	await expect(
 		dialog.getByRole("list", { name: "Changed files" }),
 	).toContainText("stray.tex");
+	await expect(changesIn(dialog).locator(".diff-add")).toContainText(
+		"% made while detached",
+	);
+	await expect(dialog.getByText(/^Since/)).toContainText(
+		"Since the earlier version “Initial manuscript”, ",
+	);
 	await expect(
 		dialog.getByRole("button", { name: "Commit", exact: true }),
 	).toHaveCount(0);
@@ -2604,6 +2610,152 @@ test("View with uncommitted changes: the prompt lists them, and the checkout sta
 	expect(git(server.paper, "log", "-1", "--format=%s", "main")).toBe(
 		"Unfinished note",
 	);
+});
+
+/** Commits on main in the clone, as a co-author two days ago, then gives the
+ * branch "draft" a newer commit, which the history lists first. */
+function draftNewerThanMain(server: Server) {
+	const twoDaysAgo = new Date(Date.now() - 49 * 3_600_000).toISOString();
+	git(
+		server.paper,
+		...["commit", "--quiet", "--allow-empty", `--date=${twoDaysAgo}`],
+		...["-m", "Tighten the abstract"],
+	);
+	const newer = git(
+		server.paper,
+		...["commit-tree", "main^{tree}", "-p", "main", "-m", "Newer on draft"],
+	);
+	git(server.paper, "branch", "draft", newer);
+}
+
+/** The part of the move prompt that shows what changed. */
+const changesIn = (dialog: Locator) =>
+	dialog.getByRole("region", { name: "Uncommitted changes" });
+
+test("See the changes in the prompt: the diff marks the changed words, and a line names the current branch's last commit, not another branch's newer one", async ({
+	page,
+	server,
+}) => {
+	await open(page);
+	draftNewerThanMain(server);
+	writeFileSync(
+		join(server.paper, "main.tex"),
+		onDisk(server).replace("Shape Early Visual", "Shape Late Visual"),
+	);
+	await openPanel(page);
+	await switchTo(page, "draft");
+
+	const dialog = prompt(page, "Switch to branch draft");
+	await expect(changesIn(dialog).locator(".diff-delete mark")).toHaveText([
+		"Early",
+	]);
+	await expect(changesIn(dialog).locator(".diff-add mark")).toHaveText([
+		"Late",
+	]);
+	await expect(dialog.getByText(/^Since/)).toHaveText(
+		"Since the last commit on main, “Tighten the abstract”, 2 days ago.",
+	);
+	// In a tall window, a short diff leaves no empty space below the buttons.
+	await page.setViewportSize({ width: 1280, height: 1000 });
+	const bottom = async (l: Locator) => {
+		const box = await l.boundingBox();
+		if (!box) throw new Error("the prompt is not laid out");
+		return box.y + box.height;
+	};
+	const cancel = dialog.getByRole("button", { name: "Cancel" });
+	expect((await bottom(dialog)) - (await bottom(cancel))).toBeLessThan(40);
+});
+
+for (const [device, width, height] of [
+	["laptop", 1280, 800],
+	["phone", 390, 844],
+] as const)
+	test(`See the changes in the prompt: with many files and a long diff, only the changes scroll, and the description and buttons stay in view on a ${device}`, async ({
+		page,
+		server,
+	}) => {
+		await open(page);
+		git(server.paper, "branch", "draft");
+		for (let i = 10; i < 50; i++)
+			writeFileSync(
+				join(server.paper, `note-${i}.tex`),
+				"% a note\n".repeat(9),
+			);
+		await openPanel(page);
+		await switchTo(page, "draft");
+		await page.setViewportSize({ width, height });
+
+		const dialog = prompt(page, "Switch to branch draft");
+		const last = changesIn(dialog).locator(".diff-file").last();
+		await expect(last).toContainText("note-49.tex");
+		const inView = async () => {
+			for (const control of [
+				dialog.getByRole("heading", { name: "Switch to branch draft" }),
+				dialog.getByText(/^Since/),
+				dialog.getByLabel("Describe your changes"),
+				...["Commit", "Discard…", "Cancel"].map((name) =>
+					dialog.getByRole("button", { name, exact: true }),
+				),
+			])
+				await expect(control).toBeInViewport({ ratio: 1 });
+		};
+		await expect(last).not.toBeInViewport();
+		await inView();
+		await last.locator("tr").last().scrollIntoViewIfNeeded();
+		await expect(last.locator("tr").last()).toBeInViewport();
+		await inView();
+	});
+
+test("Changes cannot be loaded: the prompt says so for the diff, leaves out the last commit, and Commit still completes the move", async ({
+	page,
+	server,
+}) => {
+	await open(page);
+	git(server.paper, "branch", "draft");
+	await typeAtStart(page, "% unfinished\n");
+	await openPanel(page);
+	for (const url of ["**/git/diff", "**/git/commits/*"])
+		await page.route(url, (route) =>
+			route.fulfill({
+				status: 500,
+				json: { error: { code: "git_failed", message: "Git broke" } },
+			}),
+		);
+	await switchTo(page, "draft");
+
+	const dialog = prompt(page, "Switch to branch draft");
+	await expect(changesIn(dialog).getByRole("alert")).toContainText(
+		"The changes could not be loaded.",
+	);
+	await expect(
+		dialog.getByRole("list", { name: "Changed files" }),
+	).toContainText("main.tex");
+	await expect(dialog.getByText(/^Since/)).toHaveCount(0);
+	await dialog.getByLabel("Describe your changes").fill("Unfinished note");
+	await dialog.getByRole("button", { name: "Commit", exact: true }).click();
+	await expect(dialog).toBeHidden();
+	expect(git(server.paper, "branch", "--show-current")).toBe("draft");
+	expect(git(server.paper, "log", "-1", "--format=%s", "main")).toBe(
+		"Unfinished note",
+	);
+});
+
+test("Before the first commit: the prompt shows the changes and names no last commit", async ({
+	page,
+	server,
+}) => {
+	await open(page);
+	const text = onDisk(server);
+	git(server.paper, "switch", "--quiet", "--orphan", "fresh");
+	writeFileSync(join(server.paper, "main.tex"), text);
+	await page.reload();
+	await expect(editor(page)).toBeVisible();
+	await openPanel(page);
+	await switchTo(page, "main");
+
+	const dialog = prompt(page, "Switch to branch main");
+	await expect(changesIn(dialog).locator(".diff-add").first()).toBeVisible();
+	await expect(dialog.getByText(/^Since/)).toHaveCount(0);
 });
 
 test("Cancel: nothing is committed, discarded, or moved", async ({

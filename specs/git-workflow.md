@@ -27,7 +27,7 @@ Setting commits aside on a new branch, the way out of a conflict that this spec 
 
 **Reading history.** Choosing View this version in the history shows the manuscript as it was at that commit. This snapshot is read-only. The header, which names the branch while on one, reads "Read-only: earlier version" instead. Clicking it explains why and offers two exits: Return to the branch most recently left, and Start a branch here [1, Q3, Q4, Q15]. A commit that is a branch's latest commit also offers Switch to that branch, beside View this version in the history and in the dialog when the snapshot is that commit, so a branch can be opened for editing from the history without Branch… [17].
 
-**Moving with unfinished work.** Viewing a version, switching branch, opening a link, and Get latest all need a clean working copy. When there are uncommitted changes, one prompt lists them and offers Commit, Discard, or Cancel. After a commit or a confirmed discard, Revisions completes the move [1, Q2, Q7].
+**Moving with unfinished work.** Viewing a version, switching branch, opening a link, and Get latest all need a clean working copy. When there are uncommitted changes, one prompt shows them, with the changed words marked and the commit they are measured from, and offers Commit, Discard, or Cancel, so the collaborator can decide without leaving it [21]. After a commit or a confirmed discard, Revisions completes the move [1, Q2, Q7].
 
 **Receiving changes.** Revisions checks GitHub when a project opens, when Changes & history opens, when the page regains focus, and every 5 minutes. The panel and the top bar show how many commits are waiting and whether GitHub could be reached. Get latest combines them with the collaborator's work [1, Q12, Q13].
 
@@ -58,11 +58,15 @@ Setting commits aside on a new branch, the way out of a conflict that this spec 
 
 ### The move prompt
 
-Before a move, Revisions saves pending editor text. If the save fails, nothing else happens, with one exception: a snapshot refuses every save, so text it refused does not block a move from it. That text stays shown for copying, with Reload, and is saved nowhere, not even on the version the move reaches [1]. If the working copy is clean, the move runs. Otherwise the prompt names the destination, lists the changed files, and offers:
+Before a move, Revisions saves pending editor text. If the save fails, nothing else happens, with one exception: a snapshot refuses every save, so text it refused does not block a move from it. That text stays shown for copying, with Reload, and is saved nowhere, not even on the version the move reaches [1]. If the working copy is clean, the move runs. Otherwise the prompt names the destination, shows the changes, and offers:
 
 - **Commit.** The ordinary commit form, with a required description that is never prefilled. Revisions commits every change on the current branch, then moves.
 - **Discard.** The existing discard confirmation with its diff. After confirmation, Revisions discards, then moves.
 - **Cancel.** Nothing changes.
+
+The changes are the list of changed files and then their diff, with changed words marked as in Commit…. A line above them names the commit they are measured from: Since the last commit on main, “Tighten the abstract”, 2 days ago. The line does not call it the collaborator's own commit, because it may be a co-author's. On a snapshot it names the version shown instead: Since the earlier version “Tighten the abstract”, 2 days ago. The line is left out before the first commit and when the commit cannot be read. When the diff cannot be loaded, the prompt says so in its place and the choices still work. Choosing a line in this diff does nothing, because going to the editor would abandon the move [21].
+
+The prompt is as wide as the window that Commit… opens, but only as tall as its contents. The list and the diff scroll by themselves, so the description and every button stay in view however long the diff is. Only in a window too short for the rest does the whole prompt scroll.
 
 On a snapshot, Commit is not offered, because a snapshot cannot be committed to. While a merge is unfinished there is no prompt. Revisions refuses the move and says to finish or undo the merge first.
 
@@ -327,7 +331,7 @@ Each repository Home lists SHALL have a menu with Show in folder, Copy path, Pro
 
 ### Requirement: Uncommitted work before a move
 
-Before a move, Revisions SHALL save pending editor text and SHALL do nothing more if that fails, except that text refused on a snapshot SHALL NOT block a move from it and SHALL stay shown for copying without being saved anywhere. With uncommitted changes, it SHALL show one prompt that names the destination, lists the changed files, and offers Commit, Discard, and Cancel. It SHALL complete the move only after the chosen commit or confirmed discard succeeds. Commit SHALL require a description and SHALL NOT prefill one. Commit SHALL NOT be offered on a snapshot. During an unfinished merge, Revisions SHALL refuse the move without a prompt. When the commit or discard succeeds and the move fails, Revisions SHALL report both outcomes, stay where it is, and SHALL NOT retry on its own. Any uncommitted change SHALL block a move, including changes Git would carry across [1, Q2, Q7].
+Before a move, Revisions SHALL save pending editor text and SHALL do nothing more if that fails, except that text refused on a snapshot SHALL NOT block a move from it and SHALL stay shown for copying without being saved anywhere. With uncommitted changes, it SHALL show one prompt that names the destination, lists the changed files, shows their diff, and offers Commit, Discard, and Cancel. The prompt SHALL name the commit the changes are measured from by its subject and age, and SHALL leave that out before the first commit and when the commit cannot be read. The list and the diff SHALL scroll by themselves, so that a long diff does not move the description or the buttons out of view. When the diff cannot be loaded, the prompt SHALL say so and SHALL still offer the same choices [21]. It SHALL complete the move only after the chosen commit or confirmed discard succeeds. Commit SHALL require a description and SHALL NOT prefill one. Commit SHALL NOT be offered on a snapshot. During an unfinished merge, Revisions SHALL refuse the move without a prompt. When the commit or discard succeeds and the move fails, Revisions SHALL report both outcomes, stay where it is, and SHALL NOT retry on its own. Any uncommitted change SHALL block a move, including changes Git would carry across [1, Q2, Q7].
 
 #### Scenario: Dirty clone
 
@@ -338,6 +342,16 @@ Before a move, Revisions SHALL save pending editor text and SHALL do nothing mor
 
 - WHEN the clone has uncommitted changes and the user chooses View this version
 - THEN Revisions lists the changes, offers Commit, Discard, and Cancel, and leaves the checkout unchanged until one of the first two succeeds
+
+#### Scenario: See the changes in the prompt
+
+- WHEN the prompt opens over uncommitted changes
+- THEN it shows their diff with the changed words marked, names the commit they are measured from, and keeps the description and the buttons in view however long the diff is
+
+#### Scenario: Changes cannot be loaded
+
+- WHEN the diff and the last commit cannot be loaded for the prompt
+- THEN the prompt says so for the diff, leaves out the commit, and still completes the move after a commit or a confirmed discard
 
 #### Scenario: Commit and move
 
@@ -1015,3 +1029,4 @@ Force-push SHALL list the remote commits it will erase and SHALL use `--force-wi
 - [18] The owner's report of 2026-12-11 that Changes & history covered the panes in a window half a screen wide and on a phone, and the owner's choices: the panes in the middle of the bar, moving aside only as far as needed, over the panes midway between the files and Changes & history; and a third row only when what you do cannot fit, over a third row below a fixed width, a row that scrolls sideways, or icons.
 - [19] `notes/grill-whole-file-conflicts-01.md`. Interview on conflicts over figures and other files that cannot be merged by words, 2026-12-28. Q numbers refer to its questions.
 - [20] `notes/feedback-sandbox-03.md`. The owner's walkthroughs of conflicts on whole files against a fake GitHub, and the change to how a version is chosen, 2026-12-28.
+- [21] GitHub issue #3, "I wonder what changes I made?": https://github.com/ryan-ressmeyer/revisions/issues/3. A co-author met the move prompt, thought everything was committed, and could not tell whether to commit or discard. The owner's request of 2026-12-29 to show the changes in the prompt.

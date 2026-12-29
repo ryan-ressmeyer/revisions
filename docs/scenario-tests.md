@@ -333,6 +333,8 @@ Requirements from here on are in `specs/git-workflow.md`.
 |---|---|
 | Dirty clone | `web/e2e/start.spec.ts: "Dirty clone: the move prompt for that clone shows, the copy as it is stays available, and Commit opens the link"` |
 | View with uncommitted changes | `web/e2e/git.spec.ts: "View with uncommitted changes: the prompt lists them, and the checkout stays until Commit succeeds"` |
+| See the changes in the prompt | `web/e2e/git.spec.ts: "See the changes in the prompt: the diff marks the changed words, and a line names the current branch's last commit, not another branch's newer one"`, `"See the changes in the prompt: with many files and a long diff, only the changes scroll, and the description and buttons stay in view on a laptop"`, and the same `on a phone`, `"Before the first commit: the prompt shows the changes and names no last commit"`, `"Back to the branch: with uncommitted changes on a snapshot, Return shows the prompt without Commit, and Discard then returns"`; `web/e2e/start.spec.ts: "Dirty clone: the move prompt for that clone shows, the copy as it is stays available, and Commit opens the link"` |
+| Changes cannot be loaded | `web/e2e/git.spec.ts: "Changes cannot be loaded: the prompt says so for the diff, leaves out the last commit, and Commit still completes the move"` |
 | Commit and move | `web/e2e/git.spec.ts: "Commit and move: Commit in the prompt commits every change, then switches branch"` |
 | Discard and move | `web/e2e/git.spec.ts: "Discard and move: Discard in the prompt shows the diff, discards after the confirm, then switches branch"` |
 | Cancel | `web/e2e/git.spec.ts: "Cancel: nothing is committed, discarded, or moved"` |

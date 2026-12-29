@@ -2379,6 +2379,7 @@ button.graph-select:hover:not(:disabled) {
 	background: var(--border);
 }
 
+dialog .file-list li,
 .git-panel .file-list li {
 	background: var(--surface);
 	display: flex;
@@ -2670,6 +2671,31 @@ dialog.review .review-body {
 	flex: 1;
 	min-height: 0;
 	overflow: auto;
+}
+
+/* The move prompt while it shows the changes: as wide as the review window but
+   only as tall as its contents, with the changes scrolling by themselves. In a
+   window too short for the rest, the whole prompt scrolls. */
+dialog[open]:has(.move-changes) {
+	display: flex;
+	flex-direction: column;
+	width: min(60rem, 94vw);
+	max-height: 90vh;
+	overflow-wrap: break-word;
+}
+
+.move-changes {
+	min-height: 8rem;
+	overflow: auto;
+	margin-bottom: 1rem;
+}
+
+/* On a phone, more of the screen goes to the changes. */
+@media (max-width: 480px) {
+	dialog[open]:has(.move-changes) {
+		padding: 1rem;
+		max-height: 96vh;
+	}
 }
 
 .modal-close {
