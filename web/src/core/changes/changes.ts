@@ -219,6 +219,23 @@ export function editComment(
 	return braced(at, { from, to, insert: escapeComment(comment) });
 }
 
+/**
+ * Edits that remove one reply of a change's {@link thread}, by its index, with
+ * what sets it apart from the message before. The other messages keep every
+ * byte. No edits for the first message, whose author the macro's `id=` names:
+ * {@link resolveComment} removes it with the thread.
+ */
+export function removeReply(
+	text: string,
+	change: Change,
+	message: number,
+): Edit[] {
+	const all = messages(text, change);
+	const before = all[message - 1];
+	const reply = all[message];
+	return before && reply ? [remove({ from: before.to, to: reply.to })] : [];
+}
+
 // Where the text of a change's comment sits, without the braces around it;
 // `bare` when a `comment=` value has none.
 function commentText(change: Change): (Range & { bare: boolean }) | undefined {

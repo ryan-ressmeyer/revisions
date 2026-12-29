@@ -1280,7 +1280,7 @@ summary {
 	white-space: pre-wrap;
 }
 
-.review-reply .review-meta .link {
+.review-meta .link:first-of-type {
 	margin-left: auto;
 }
 

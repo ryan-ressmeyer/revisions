@@ -999,7 +999,7 @@ test.describe("comments", () => {
 			.toBe(commented("bare\\newline{}\\textbf{GH:} Kept"));
 	});
 
-	test("Edit one message of a thread, Resolve a thread: the other messages keep every byte, no LaTeX shows, and Resolve removes them all", async ({
+	test("Edit one message of a thread, Remove one reply, Resolve a thread: the other messages keep every byte, no LaTeX shows, one Undo brings a reply back, and Resolve removes them all", async ({
 		page,
 		server,
 	}) => {
@@ -1023,9 +1023,29 @@ test.describe("comments", () => {
 		await item.getByText("Thanks.").dblclick();
 		await expect(box).toHaveValue("Thanks.");
 		await box.press("Escape");
-		await item.getByRole("button", { name: "Edit", exact: true }).click();
+		// Each message's Edit is beside its author; the first has no Remove.
+		const heads = item.locator(".review-meta");
+		await expect(heads.getByRole("button")).toHaveText([
+			"Edit",
+			"Edit",
+			"Remove",
+			"Edit",
+			"Remove",
+		]);
+		await heads.first().getByRole("button", { name: "Edit" }).click();
 		await expect(box).toHaveValue("Too $x$ strong?");
 		await box.press("Escape");
+		await item.getByRole("button", { name: "Remove reply by RR" }).click();
+		await expect
+			.poll(() => onDisk(server))
+			.toBe(commented("Too $x$ strong?\\newline{}\\textbf{AB:} Thanks."));
+		await expect(item.locator(".review-comment")).toHaveText([
+			"Too $x$ strong?",
+			"Thanks.",
+		]);
+		await editor(page).click();
+		await page.keyboard.press("Control+z");
+		await expect.poll(() => onDisk(server)).toBe(thread("Yes: \\{all\\}."));
 		await item.getByRole("button", { name: "Resolve" }).click();
 		await expect.poll(() => onDisk(server)).toBe(original);
 	});

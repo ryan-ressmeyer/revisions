@@ -18,6 +18,7 @@ import {
 	editComment,
 	rejectAll,
 	rejectChange,
+	removeReply,
 	replyToComment,
 	resolveComment,
 	thread,
@@ -217,6 +218,15 @@ export function ReviewPanel({
 											? "Highlight"
 											: kindLabel[c.kind]}
 									</span>
+									{first && box === null && (
+										<button
+											type="button"
+											className="link"
+											onClick={() => edit(0)}
+										>
+											Edit
+										</button>
+									)}
 								</div>
 								<button
 									type="button"
@@ -262,14 +272,24 @@ export function ReviewPanel({
 													/>
 													<b>{m.author}</b>
 													{box === null && (
-														<button
-															type="button"
-															className="link"
-															aria-label={`Edit reply by ${m.author}`}
-															onClick={() => edit(n)}
-														>
-															Edit
-														</button>
+														<>
+															<button
+																type="button"
+																className="link"
+																aria-label={`Edit reply by ${m.author}`}
+																onClick={() => edit(n)}
+															>
+																Edit
+															</button>
+															<button
+																type="button"
+																className="link"
+																aria-label={`Remove reply by ${m.author}`}
+																onClick={() => apply(removeReply(source, c, n))}
+															>
+																Remove
+															</button>
+														</>
 													)}
 												</div>
 												{box === n ? (
@@ -299,14 +319,9 @@ export function ReviewPanel({
 								{box === null && (
 									<div className="row">
 										{first && (
-											<>
-												<button type="button" onClick={() => reply(c)}>
-													Reply
-												</button>
-												<button type="button" onClick={() => edit(0)}>
-													Edit
-												</button>
-											</>
+											<button type="button" onClick={() => reply(c)}>
+												Reply
+											</button>
 										)}
 										{tracked(c) ? (
 											<>

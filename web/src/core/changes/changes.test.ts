@@ -16,6 +16,7 @@ import {
 	type Outcome,
 	rejectAll,
 	rejectChange,
+	removeReply,
 	replyToComment,
 	resolveComment,
 	thread,
@@ -299,6 +300,18 @@ test("Reply to a comment: each reply goes at the end of the comment, under its a
 	]);
 	expect(applyEdits(text, resolveComment(only(text)))).toBe("Before the gain.");
 	expect(replyToComment(text, only(text), "RR", " \n")).toEqual([]);
+});
+
+test("Remove one reply: only that reply goes, and the first message is not a reply", () => {
+	const text = threaded("Is \\emph{this} right?", "Yes, 50\\% do.", "Thanks.");
+	const without = (message: number) =>
+		applyEdits(text, removeReply(text, only(text), message));
+	expect(without(1)).toBe(
+		text.replace("\\newline{}\\textbf{RR:} Yes, 50\\% do.", ""),
+	);
+	expect(without(2)).toBe(text.replace("\\newline{}\\textbf{GH:} Thanks.", ""));
+	expect(removeReply(text, only(text), 0)).toEqual([]);
+	expect(removeReply(text, only(text), 3)).toEqual([]);
 });
 
 test("Reply to a hand-written comment: its own text keeps every byte, and it gets braces when it has none", () => {
