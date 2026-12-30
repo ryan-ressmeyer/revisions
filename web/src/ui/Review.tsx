@@ -11,6 +11,7 @@ import {
 	useState,
 	useSyncExternalStore,
 } from "react";
+import { createPortal } from "react-dom";
 import {
 	acceptAll,
 	acceptChange,
@@ -24,6 +25,7 @@ import {
 	thread,
 } from "../core/changes/changes";
 import { type Change, findChanges } from "../core/latex/changes";
+import { Modal } from "./Git";
 import { authorColours } from "./rich";
 
 /** The latest editor state, for React components outside the editor. */
@@ -197,6 +199,17 @@ export function ReviewPanel({
 									close();
 								}}
 								onCancel={close}
+								removal={
+									message > 0
+										? {
+												author: messages[message]?.author ?? "",
+												onRemove: () => {
+													apply(removeReply(source, c, message));
+													close();
+												},
+											}
+										: undefined
+								}
 							/>
 						);
 						const edit = (message: number) =>
@@ -272,24 +285,14 @@ export function ReviewPanel({
 													/>
 													<b>{m.author}</b>
 													{box === null && (
-														<>
-															<button
-																type="button"
-																className="link"
-																aria-label={`Edit reply by ${m.author}`}
-																onClick={() => edit(n)}
-															>
-																Edit
-															</button>
-															<button
-																type="button"
-																className="link"
-																aria-label={`Remove reply by ${m.author}`}
-																onClick={() => apply(removeReply(source, c, n))}
-															>
-																Remove
-															</button>
-														</>
+														<button
+															type="button"
+															className="link"
+															aria-label={`Edit reply by ${m.author}`}
+															onClick={() => edit(n)}
+														>
+															Edit
+														</button>
 													)}
 												</div>
 												{box === n ? (
@@ -362,21 +365,25 @@ export function ReviewPanel({
 /**
  * One message of a comment in an editable box, in place of its text in the
  * panel, or a new reply below the others. Focus leaving the box saves it, as
- * Save does; a blank box changes nothing.
+ * Save does; a blank box changes nothing. With `removal`, for a reply being
+ * edited, Remove asks first, and Cancel there comes back to the box as it was.
  */
 function CommentEditor({
 	label,
 	initial,
 	onSave,
 	onCancel,
+	removal,
 }: {
 	label: string;
 	initial: string;
 	onSave: (comment: string) => void;
 	onCancel: () => void;
+	removal?: { author: string; onRemove: () => void };
 }) {
 	const [text, setText] = useState(initial);
 	const box = useRef<HTMLTextAreaElement>(null);
+	const [asking, setAsking] = useState(false);
 	// Saving or cancelling unmounts the box, which can fire a blur: act once.
 	const done = useRef(false);
 	const finish = (save: boolean) => {
@@ -394,50 +401,86 @@ function CommentEditor({
 		b?.setSelectionRange(b.value.length, b.value.length);
 	}, []);
 	return (
-		<form
-			className="review-edit"
-			onSubmit={(e) => {
-				e.preventDefault();
-				finish(true);
-			}}
-			onKeyDown={(e) => {
-				if (e.key === "Escape") {
-					e.preventDefault();
-					finish(false);
-				} else if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+		<>
+			<form
+				className="review-edit"
+				onSubmit={(e) => {
 					e.preventDefault();
 					finish(true);
-				}
-			}}
-			onBlur={(e) => {
-				if (!e.currentTarget.contains(e.relatedTarget)) finish(true);
-			}}
-		>
-			<textarea
-				ref={box}
-				aria-label={label}
-				rows={3}
-				value={text}
-				onChange={(e) => setText(e.target.value)}
-			/>
-			<div className="row">
-				<button
-					type="submit"
-					className="primary"
-					disabled={!text.trim()}
-					onMouseDown={keepFocus}
-				>
-					Save
-				</button>
-				<button
-					type="button"
-					onClick={() => finish(false)}
-					onMouseDown={keepFocus}
-				>
-					Cancel
-				</button>
-			</div>
-		</form>
+				}}
+				onKeyDown={(e) => {
+					if (e.key === "Escape") {
+						e.preventDefault();
+						finish(false);
+					} else if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+						e.preventDefault();
+						finish(true);
+					}
+				}}
+				onBlur={(e) => {
+					// The question whether to remove the reply takes the focus too.
+					if (!asking && !e.currentTarget.contains(e.relatedTarget))
+						finish(true);
+				}}
+			>
+				<textarea
+					ref={box}
+					aria-label={label}
+					rows={3}
+					value={text}
+					onChange={(e) => setText(e.target.value)}
+				/>
+				<div className="row">
+					<button
+						type="submit"
+						className="primary"
+						disabled={!text.trim()}
+						onMouseDown={keepFocus}
+					>
+						Save
+					</button>
+					<button
+						type="button"
+						onClick={() => finish(false)}
+						onMouseDown={keepFocus}
+					>
+						Cancel
+					</button>
+					{removal && (
+						<button
+							type="button"
+							onClick={() => setAsking(true)}
+							onMouseDown={keepFocus}
+						>
+							Remove
+						</button>
+					)}
+				</div>
+			</form>
+			{removal &&
+				asking &&
+				createPortal(
+					<Modal title="Remove this reply?" onClose={() => setAsking(false)}>
+						<p>
+							The reply by {removal.author} leaves the thread. The other
+							messages stay. Undo brings it back.
+						</p>
+						<div className="row end">
+							<button type="button" onClick={() => setAsking(false)}>
+								Cancel
+							</button>
+							<button
+								type="button"
+								className="danger-button"
+								onClick={removal.onRemove}
+							>
+								Remove
+							</button>
+						</div>
+					</Modal>,
+					document.body,
+				)}
+		</>
 	);
 }
 

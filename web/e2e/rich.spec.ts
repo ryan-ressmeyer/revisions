@@ -999,7 +999,7 @@ test.describe("comments", () => {
 			.toBe(commented("bare\\newline{}\\textbf{GH:} Kept"));
 	});
 
-	test("Edit one message of a thread, Remove one reply, Resolve a thread: the other messages keep every byte, no LaTeX shows, one Undo brings a reply back, and Resolve removes them all", async ({
+	test("Edit one message of a thread, Remove one reply, Resolve a thread: the other messages keep every byte, no LaTeX shows, Remove in a reply's box asks first and one Undo brings the reply back, and Resolve removes them all", async ({
 		page,
 		server,
 	}) => {
@@ -1023,19 +1023,38 @@ test.describe("comments", () => {
 		await item.getByText("Thanks.").dblclick();
 		await expect(box).toHaveValue("Thanks.");
 		await box.press("Escape");
-		// Each message's Edit is beside its author; the first has no Remove.
+		// Each message's Edit is beside its author.
 		const heads = item.locator(".review-meta");
 		await expect(heads.getByRole("button")).toHaveText([
 			"Edit",
 			"Edit",
-			"Remove",
 			"Edit",
-			"Remove",
 		]);
+		const buttons = item.locator(".review-edit").getByRole("button");
 		await heads.first().getByRole("button", { name: "Edit" }).click();
 		await expect(box).toHaveValue("Too $x$ strong?");
+		await expect(buttons).toHaveText(["Save", "Cancel"]);
 		await box.press("Escape");
-		await item.getByRole("button", { name: "Remove reply by RR" }).click();
+		await item.getByRole("button", { name: "Edit reply by RR" }).click();
+		await expect(buttons).toHaveText(["Save", "Cancel", "Remove"]);
+		// Not sure after all: the box and what was typed in it stay, unsaved.
+		await box.fill("Half a thought");
+		const sure = page.getByRole("dialog", { name: "Remove this reply?" });
+		for (const back of ["Cancel", "Escape"]) {
+			await buttons.getByText("Remove").click();
+			await expect(sure).toContainText("RR");
+			await sure.getByRole("heading").click();
+			if (back === "Escape") await page.keyboard.press("Escape");
+			else await sure.getByRole("button", { name: "Cancel" }).click();
+			await expect(sure).toBeHidden();
+			await expect(box).toHaveValue("Half a thought");
+			await expect(box).toBeFocused();
+		}
+		expect(onDisk(server)).toBe(thread("Yes: \\{all\\}."));
+		await buttons.getByText("Remove").click();
+		await sure.getByRole("button", { name: "Remove" }).click();
+		await expect(sure).toBeHidden();
+		await expect(box).toHaveCount(0);
 		await expect
 			.poll(() => onDisk(server))
 			.toBe(commented("Too $x$ strong?\\newline{}\\textbf{AB:} Thanks."));
