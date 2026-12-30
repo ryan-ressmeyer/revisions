@@ -1320,6 +1320,10 @@ summary {
 	margin-bottom: 0.35rem;
 }
 
+.review-edit .danger {
+	margin-left: auto;
+}
+
 .feedback {
 	position: relative;
 }

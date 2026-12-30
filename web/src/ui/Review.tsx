@@ -449,6 +449,7 @@ function CommentEditor({
 					{removal && (
 						<button
 							type="button"
+							className="danger"
 							onClick={() => setAsking(true)}
 							onMouseDown={keepFocus}
 						>
